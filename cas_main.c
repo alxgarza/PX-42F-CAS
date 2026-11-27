@@ -5,7 +5,8 @@
  * line typed is evaluated too (the answer printed with its cost: testing).
  *
  * The screen: the history (each line typed on the left, its answer on the
- * right, long ones wrapped), the line being typed, and the top row's tabs.
+ * right, as math (mathview.h) or, if it can't be, as text wrapped), the
+ * line being typed, and the top row's tabs.
  * The keys: the digits and + - x / type themselves; STO =, RCL x, R↓ ( and
  * X<>Y ), CHS a comma, E ^, R/S pi, SIN COS TAN their functions (SHIFT:
  * := y [ ] ; i and the inverse functions); the top row a menu of commands
@@ -28,6 +29,7 @@
 #include "giac_bridge.h"
 #include "keyboard.h"
 #include "keymap.h"
+#include "mathview.h"
 
 /* ===================== leaving ===================== */
 
@@ -79,8 +81,8 @@ static void history_add(const char *in, const char *out) {
 
 #define COLS       (DISPLAY_WIDTH / 8)  /* 31 characters of the 8 x 12 font */
 #define LINE_H     13
-#define HIST_LINES 7                    /* 0 .. 90 */
 #define INPUT_Y    95
+#define HIST_BOTTOM (INPUT_Y - 3)        /* the history's last row: the rule under it, then the line */
 #define TABS_Y     110                  /* the PX's menus' (ui.h UI_TABS_Y): the bottom 12 rows */
 
 /* Lines of text wrapped at COLS, from the last back: the k-th from the
@@ -95,16 +97,32 @@ static bool wrapped_line(const char *s, int k, char *buf) {
     return true;
 }
 
+/* From the newest entry up, as far as there's room: bottom is the row
+ * the next thing up ends on; only what fits whole is drawn. */
 static void draw_history(void) {
-    int y = INPUT_Y - LINE_H - 2; /* the bottom line, then up */
-    for (int e = history_count - 1; e >= 0 && y >= 0; e--) {
+    int bottom = HIST_BOTTOM;
+    for (int e = history_count - 1; e >= 0; e--) {
         char buf[COLS + 1];
-        for (int k = 0; y >= 0 && wrapped_line(history[e].out, k, buf); k++, y -= LINE_H) {
-            int w = (int) strlen(buf) * font_8x12.advance;
-            display_draw_string(&font_8x12, buf, (uint8_t) (DISPLAY_WIDTH - w), (uint8_t) y, 0x00);
+        int w, h;
+        if (mathview_size(history[e].out, &w, &h) && w <= DISPLAY_WIDTH && h <= HIST_BOTTOM + 1) {
+            if (bottom - h + 1 < 0)
+                return;
+            mathview_draw(history[e].out, DISPLAY_WIDTH - w, bottom - h + 1);
+            bottom -= h + 1;
+        } else {
+            for (int k = 0; wrapped_line(history[e].out, k, buf); k++, bottom -= LINE_H) {
+                if (bottom - LINE_H + 2 < 0)
+                    return;
+                int tw = (int) strlen(buf) * font_8x12.advance;
+                display_draw_string(&font_8x12, buf, (uint8_t) (DISPLAY_WIDTH - tw), (uint8_t) (bottom - LINE_H + 2),
+                                    0x00);
+            }
         }
-        for (int k = 0; y >= 0 && wrapped_line(history[e].in, k, buf); k++, y -= LINE_H)
-            display_draw_string(&font_8x12, buf, 0, (uint8_t) y, 0x00);
+        for (int k = 0; wrapped_line(history[e].in, k, buf); k++, bottom -= LINE_H) {
+            if (bottom - LINE_H + 2 < 0)
+                return;
+            display_draw_string(&font_8x12, buf, 0, (uint8_t) (bottom - LINE_H + 2), 0x00);
+        }
     }
 }
 
@@ -176,8 +194,9 @@ static const char *key_text(int code, bool shift) {
 #define HPK_BSP   17
 
 /* A key going down: its place, waiting for the one before to be let go. */
+static bool held;
+
 static bool next_key(uint8_t *row, uint8_t *col) {
-    static bool held;
     uint8_t r, c;
     bool down = keyboard_scan(&r, &c);
     if (held) {
@@ -238,6 +257,9 @@ static void draw(const char *status) {
 static void evaluate(const char *in) {
     draw("Working... EXIT stops");
     uint32_t ms = giac_bridge_eval(in, answer, sizeof(answer));
+    /* The EXIT that stopped it is still down: let go first, or it would
+     * count again, and on the empty line leave the CAS. */
+    held = true;
     history_add(in, answer);
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);

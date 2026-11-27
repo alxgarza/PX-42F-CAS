@@ -1,0 +1,15 @@
+#!/bin/bash
+# The CAS's tests on this computer (ASan/UBSan): tests/run.sh [PNG_DIR]
+# (with a folder, the gallery of answers drawn as math goes there).
+# The PX's drawing code compiles here with its menu_shots tool's stand-ins
+# for the SDK's headers.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+PX_DIR=${PX_DIR:-../PX-42F-Plus}
+mkdir -p build/tests
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I . -I "$PX_DIR" -I "$PX_DIR/fonts" -I "$PX_DIR/tools/menu_shots/stub" \
+    tests/test_mathview.c mathview.c "$PX_DIR/display_draw.c" "$PX_DIR/pngwrite.c" \
+    "$PX_DIR/fonts/font_8x12_data.c" "$PX_DIR/fonts/font_6x8_data.c" \
+    -o build/tests/test_mathview
+build/tests/test_mathview "$@"

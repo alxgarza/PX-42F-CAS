@@ -11,6 +11,7 @@
 #include "giac.h"
 
 extern "C" char __end__[], __HeapLimit[];
+extern "C" void back_key_reset(void); /* platform_stubs.c */
 
 /* Giac's KhiCAS build takes any object it allocates above stackptr for the
  * heap running into the stack, and stops with "Out of memory": it was the
@@ -29,6 +30,7 @@ void giac_bridge_init(void) {
 
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false; /* a stop is for one evaluation */
+    back_key_reset();
     uint64_t t0 = time_us_64();
     std::string text;
     {

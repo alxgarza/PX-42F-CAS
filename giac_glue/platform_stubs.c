@@ -24,6 +24,14 @@ double millis(void) {
     return (double) (time_us_64() / 1000);
 }
 
+/* Whether EXIT has been up since the evaluation began: one still held
+ * from stopping the evaluation before isn't a stop for this one. */
+static bool exit_armed;
+
+void back_key_reset(void) {
+    exit_armed = false;
+}
+
 /* Giac's control_c() asks this in its loops, often: the key is looked at
  * every 20 ms at most (a matrix scan of one row). */
 int back_key_pressed(void) {
@@ -34,8 +42,12 @@ int back_key_pressed(void) {
     next_us = now + 20000;
     for (uint8_t r = 0; r < KB_ROWS; r++)
         for (uint8_t c = 0; c < KB_COLS; c++)
-            if (key_matrix[r][c] == HPK_EXIT)
-                return keyboard_is_held(r, c);
+            if (key_matrix[r][c] == HPK_EXIT) {
+                bool held = keyboard_is_held(r, c);
+                if (!held)
+                    exit_armed = true;
+                return held && exit_armed;
+            }
     return 0;
 }
 

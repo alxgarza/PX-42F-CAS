@@ -16,7 +16,7 @@ board code this builds from (`PX_DIR` if it's elsewhere):
 
 ```
 git clone https://github.com/alxgarza/PX-42F-Plus ../PX-42F-Plus
-tools/fetch_giac.sh                 # Giac 2.1.0 and libtommath 0.39, once
+tools/fetch_giac.sh                 # Giac 2.1.0 and Parisse's libtommath, once
 cmake -S . -B build -G Ninja
 ~/.pico-sdk/ninja/v1.13.2/ninja -C build
 ```
@@ -33,6 +33,9 @@ cmake -S . -B build -G Ninja
   `y`, `[`, `]`, `;`, `i`, the inverse functions.
 - SHIFT then ENTER: letters (the keys' printed ones, SHIFT for capitals), and
   back.
+- Answers are shown as math: fractions stacked, powers raised, roots,
+  |x|, matrices in brackets. One that can't be (an error, a program) or is
+  too big for the screen is shown as text.
 - ENTER evaluates, BSP deletes (SHIFT: the line), ▲ ▼ bring back earlier lines.
 - EXIT clears the line; on an empty line, back to Plus42. Held during an
   evaluation, it stops it.
@@ -53,9 +56,12 @@ back to Plus42, whose Sleep Timer turns it off).
 ## What's here
 
 - `cas_main.c`: the screen and keys.
+- `mathview.c`: answers drawn as math, from the text Giac prints.
+  `tests/run.sh [DIR]` tests it on a computer (and draws a gallery of
+  answers as PNGs into DIR).
 - `giac_glue/`: what Giac's NumWorks build expects from its interface and
   platform, and the bridge to it.
-- `giac_patches/`: five small changes to Giac's source, applied by
+- `giac_patches/`: three small changes to Giac's source, applied by
   `tools/fetch_giac.sh`.
 
 ## Licence

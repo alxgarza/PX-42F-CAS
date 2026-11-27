@@ -1,0 +1,19 @@
+--- a/ifactor.cc
++++ b/ifactor.cc
+@@ -3331,6 +3331,16 @@
+ 	mpz_set(x1,x); // x1=x;//x1=x_m=x_l(m)-1
+ 	j=3*(a+1)/2; // j=3*iquo(a+1,2);
+ 	for (long i=m+1;i<=j;i++){
++#ifdef TIMEOUT
++	  /* PX-42F: this loop's length doubles each round and it never
++	   * looked at the keys: on a number with big factors it ran for
++	   * minutes with EXIT held. */
++	  if ((i & 255) == 0) {
++	    control_c();
++	    if (ctrl_c || interrupted)
++	      break;
++	  }
++#endif
+ 	  // x=f(x,k,n,q);
+ 	  mpz_mul(x2,x,x);
+ 	  mpz_add(x2k,x2,*k._ZINTptr);

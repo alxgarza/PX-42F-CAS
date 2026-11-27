@@ -64,12 +64,13 @@ target_compile_definitions(cas_giac PRIVATE ${GIAC_DEFS})
 target_compile_options(cas_giac PRIVATE ${GIAC_OPTIONS})
 
 file(GLOB TOMMATH_SRCS ${GIAC_DIR}/libtommath-0.39/bn*.c)
-add_library(cas_tommath STATIC ${TOMMATH_SRCS} giac_glue/tommath_px.c)
+add_library(cas_tommath STATIC ${TOMMATH_SRCS})
 target_include_directories(cas_tommath PRIVATE ${GIAC_DIR}/libtommath-0.39)
 target_compile_options(cas_tommath PRIVATE -Os -w -ffunction-sections -fdata-sections)
 
 add_executable(PX-42F-CAS
         cas_main.c
+        mathview.c
         giac_glue/giac_bridge.cpp
         giac_glue/khicas_stubs.cc
         giac_glue/platform_stubs.c
@@ -78,6 +79,7 @@ add_executable(PX-42F-CAS
         ${PX_DIR}/keyboard.c
         ${PX_DIR}/cpuclock.c
         ${PX_DIR}/fonts/font_8x12_data.c
+        ${PX_DIR}/fonts/font_6x8_data.c
 )
 # Its own tusb_config.h (the console alone) before the PX's in its repo root.
 target_include_directories(PX-42F-CAS BEFORE PRIVATE ${CMAKE_CURRENT_LIST_DIR})
