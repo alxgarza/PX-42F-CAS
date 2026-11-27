@@ -11,10 +11,11 @@ are never linked together: Giac is GPL3, Plus42 is GPL2 only.
 
 ## Build
 
-Next to the [PX-42F-Plus](../PX-42F-Plus) repo, whose board code this builds
-from (`PX_DIR` if it's elsewhere):
+Next to the [PX-42F-Plus](https://github.com/alxgarza/PX-42F-Plus) repo, whose
+board code this builds from (`PX_DIR` if it's elsewhere):
 
 ```
+git clone https://github.com/alxgarza/PX-42F-Plus ../PX-42F-Plus
 tools/fetch_giac.sh                 # Giac 2.1.0 and libtommath 0.39, once
 cmake -S . -B build -G Ninja
 ~/.pico-sdk/ninja/v1.13.2/ninja -C build
