@@ -1,0 +1,18 @@
+--- a/prog.cc
++++ b/prog.cc
+@@ -71,6 +71,15 @@
+ 
+ #ifndef GIAC_GGB
+ #ifdef KHICAS
++#ifdef USE_GMP_REPLACEMENTS /* PX-42F: global.h defines these only with GMP, and sha256.h not after global.h */
++typedef unsigned char BYTE;
++typedef struct {
++  BYTE data[64];
++  unsigned int datalen;
++  unsigned long long bitlen;
++  unsigned int state[8];
++} SHA256_CTX;
++#endif
+ extern "C" void sha256_init(SHA256_CTX *ctx);
+ extern "C" void sha256_update(SHA256_CTX *ctx, const BYTE data[], size_t len);
+ extern "C" void sha256_final(SHA256_CTX *ctx, BYTE hash[]);

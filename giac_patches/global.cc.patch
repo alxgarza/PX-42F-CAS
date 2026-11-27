@@ -1,0 +1,11 @@
+--- a/global.cc
++++ b/global.cc
+@@ -585,7 +585,7 @@
+   char star[]={0,'u','s','t','a','r',0};
+   if (memcmp(buffer+0x100,star,6)){
+     offset=0x200000;
+-    printf("tar_fileinfo warning: buffer does not point to a tarfile, trying at offset %i\n",offset);
++    /* PX-42F: kdisplay.h's printf takes one argument */
+     if (memcmp(buffer+offset+0x100,star,6))
+       return fileInfo;
+   }
