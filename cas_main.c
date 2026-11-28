@@ -10,7 +10,7 @@
  * The keys: what's printed on them, where Giac has the thing (key_text():
  * the digits, + - x /, SIN COS TAN and SHIFT's inverses,
  * SHIFT 7 SOLVER solve, SHIFT 8 the integral, SHIFT 9 MATRIX "[", SHIFT 1
- * ASSIGN ":=", X<>Y ANS (the last answer), SHIFT X<>Y LASTx its text; STO "=", E "e");
+ * ASSIGN ":=", SHIFT X<>Y LASTx ANS (the last answer); STO "=", E "e");
  * R/S evaluates as a decimal (evalf); CHS changes the line's sign; the top row a menu (menus[]), MORE (the XEQ key) the next, SHIFT then
  * MORE the one before: what's printed on the keys (SHIFT: above them),
  * what no key has printed on it, commands; SHIFT then + the catalog of
@@ -20,12 +20,13 @@
  * top row the menu); ▲ ▼ move the cursor, round from end to end,
  * repeating when held; SHIFT then ▼ completes the name before it
  * (complete.h); ▲ on an empty line, and SHIFT then ▲, bring back earlier
- * lines; ENTER evaluates; BSP deletes before the cursor (SHIFT, CLEAR: the
- * line, on an empty one CLEAR's menu); R↓ drops the last answer (SHIFT:
+ * lines; ENTER evaluates; BSP deletes before the cursor, on an empty line
+ * drops the stack's bottom (SHIFT, CLEAR: the line, on an empty one
+ * CLEAR's menu); R↓ rolls the stack down, X<>Y swaps its bottom two (SHIFT R↓:
  * pi); an operator first on an empty line works on the last answer (ANS);
- * EXIT clears the line, then goes back to the first menu, then asks
- * to go back to Plus42. Held during an evaluation, EXIT
- * stops it. */
+ * EXIT clears the line, then goes back to the first menu; SHIFT then
+ * EXIT asks to go back to Plus42. Held during an evaluation, EXIT stops
+ * it. */
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -36,6 +37,7 @@
 #include "pico/multicore.h"
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
+#include "hardware/clocks.h"
 #include "hardware/flash.h"
 #include "hardware/watchdog.h"
 
@@ -43,9 +45,11 @@
 #include "battery.h"
 #include "cas.h"
 #include "catalog.h"
+#include "cpuclock.h"
 #include "complete.h"
 #include "console.h"
 #include "display.h"
+#include "display_fb.h"
 #include "flash_layout.h"
 #include "font_6x8.h"
 #include "font_8x12.h"
@@ -54,6 +58,7 @@
 #include "keyboard.h"
 #include "keymap.h"
 #include "session.h"
+#include "tusb.h"
 #include "mathview.h"
 #include "settings.h"
 
@@ -61,18 +66,23 @@
 
 static void session_save(void);
 
+/* Leaving because the Sleep Timer ran out (or the battery is empty): the
+ * PX turns the calculator off, and ON comes back here (cas.h). */
+static bool turn_off;
+
 /* Back to the PX: the session kept, the word that says so, and a restart. */
 static void __attribute__((noreturn)) leave(void) {
     session_save();
-    CAS_HANDOFF = CAS_HANDOFF_FROM_CAS;
+    CAS_HANDOFF = turn_off ? CAS_HANDOFF_OFF : CAS_HANDOFF_FROM_CAS;
     watchdog_reboot(0, 0, 0);
     while (true)
         tight_loop_contents();
 }
 
-/* No key for this long: back to the PX, whose Sleep Timer then turns the
- * calculator off (this program has no power-down of its own yet). */
-#define IDLE_LEAVE_US (10ull * 60 * 1000000)
+/* The PX's Sleep Timer, in minutes (0 never), as it started the CAS
+ * (cas.h); a value no setting gives (the word wasn't written): 10, the
+ * PX's own default. */
+static uint32_t sleep_minutes = 10;
 
 /* ===================== the history ===================== */
 
@@ -130,15 +140,53 @@ static bool wrapped_line(const char *s, int k, char *buf) {
 
 static bool math_display = true; /* answers as math (mathview.h), else text */
 
-/* From the newest entry up, as far as there's room: bottom is the row
- * the next thing up ends on; only what fits whole is drawn. */
-static void draw_history(void) {
+/* Stack browsing (▲ on an empty line): the entry picked, the history's
+ * index (history_count - 1 is X, the bottom). */
+static struct {
+    bool on;
+    int sel;
+} browse;
+
+static int text_lines(const char *s) {
+    int len = (int) strlen(s);
+    return len == 0 ? 1 : (len + COLS - 1) / COLS;
+}
+
+/* An entry's answer: as math (*w wide, *h rows), or false: as text. */
+static bool answer_as_math(int e, int *w, int *h) {
+    return math_display && mathview_size(history[e].out, w, h) && *w <= DISPLAY_WIDTH &&
+           *h <= HIST_BOTTOM - HIST_TOP + 1;
+}
+
+static int entry_height(int e) {
+    int w, h;
+    int answer = answer_as_math(e, &w, &h) ? h + 1 : text_lines(history[e].out) * LINE_H;
+    return answer + text_lines(history[e].in) * LINE_H;
+}
+
+/* The picked entry marked: a light dither on its white (every other pixel
+ * of every other row: the text stays black and readable over it), solid
+ * at its top and bottom edge. */
+static void dither(int top, int bottom) {
+    if (top < HIST_TOP)
+        top = HIST_TOP;
+    for (int y = top; y <= bottom; y++)
+        for (int x = 0; x < DISPLAY_WIDTH; x++) {
+            bool edge = y == top || y == bottom;
+            if (edge || ((y & 1) == 0 && ((x + y / 2) & 1) == 0))
+                display_set_pixel((uint8_t) x, (uint8_t) y, true);
+        }
+}
+
+/* From the newest entry up (skip entries left out at the bottom, to bring
+ * a picked one into view), as far as there's room: bottom is the row the
+ * next thing up ends on; only what fits whole is drawn. */
+static void draw_history(int skip) {
     int bottom = HIST_BOTTOM;
-    for (int e = history_count - 1; e >= 0; e--) {
+    for (int e = history_count - 1 - skip; e >= 0; e--) {
         char buf[COLS + 1];
-        int w, h;
-        if (math_display && mathview_size(history[e].out, &w, &h) && w <= DISPLAY_WIDTH &&
-            h <= HIST_BOTTOM - HIST_TOP + 1) {
+        int w, h, entry_bottom = bottom;
+        if (answer_as_math(e, &w, &h)) {
             if (bottom - h + 1 < HIST_TOP)
                 return;
             mathview_draw(history[e].out, DISPLAY_WIDTH - w, bottom - h + 1);
@@ -152,12 +200,32 @@ static void draw_history(void) {
                                     0x00);
             }
         }
+        bool cut = false;
         for (int k = 0; wrapped_line(history[e].in, k, buf); k++, bottom -= LINE_H) {
-            if (bottom - LINE_H + 2 < HIST_TOP)
-                return;
+            if (bottom - LINE_H + 2 < HIST_TOP) {
+                cut = true;
+                break;
+            }
             display_draw_string(&font_8x12, buf, 0, (uint8_t) (bottom - LINE_H + 2), 0x00);
         }
+        if (browse.on && e == browse.sel)
+            dither(bottom + 1, entry_bottom);
+        if (cut)
+            return;
     }
+}
+
+/* How many entries to leave out at the bottom so the picked one shows
+ * whole (or, taller than the screen, from its bottom). */
+static int browse_skip(void) {
+    int room = HIST_BOTTOM - HIST_TOP + 1, used = 0, skip = 0;
+    for (int e = browse.sel; e < history_count; e++)
+        used += entry_height(e);
+    for (int e = history_count - 1; e > browse.sel && used > room; e--) {
+        used -= entry_height(e);
+        skip++;
+    }
+    return skip;
 }
 
 /* The top row's tabs, drawn as the PX's menus draw theirs (ui_tabs() in
@@ -220,7 +288,7 @@ static const char *key_text(int code, bool shift) {
     switch (code) {
         case HPK_STO: return shift ? "i" : "="; /* SHIFT: COMPLEX */
         case HPK_RDN: return shift ? PI : NULL;
-        case HPK_SWAP: return shift ? NULL : "ANS"; /* the last answer (SHIFT, LASTx: its text) */
+        case HPK_SWAP: return shift ? "ANS" : NULL; /* SHIFT: LASTx, the last answer (alone: the swap) */
         case HPK_E: return shift ? NULL : "e";
         case HPK_SIN: return shift ? "asin(" : "sin(";
         case HPK_COS: return shift ? "acos(" : "cos(";
@@ -290,13 +358,58 @@ static void swallow_key(void) {
     repeat_arrow = false;
 }
 
+/* ===================== waiting, and power ===================== */
+
+static uint64_t last_key;
+
+/* A computer has the USB port: power doesn't matter, and the console needs
+ * looking at (the PX's idle_usb_host_active()). */
+static bool on_usb(void) {
+    return tud_mounted() && !tud_suspended();
+}
+
+/* Time to turn off: the Sleep Timer's minutes without a key, not on USB
+ * (off would drop the computer's console), or the battery empty (checked
+ * every 10 s: before it gives out mid-write, as the PX does). */
+static bool time_to_turn_off(void) {
+    static uint64_t battery_checked;
+    uint64_t now = time_us_64();
+    if (on_usb())
+        return false;
+    if (now - battery_checked > 10000000) {
+        battery_checked = now;
+        if (battery_empty())
+            return turn_off = true;
+    }
+    if (sleep_minutes != 0 && now - last_key > (uint64_t) sleep_minutes * 60000000u)
+        return turn_off = true;
+    return false;
+}
+
+/* Until something may have happened: on USB, 10 ms at full speed (the
+ * console's characters come in on core 0, which a sleep here wouldn't
+ * see); on battery, the slow clock and a sleep until a key goes down or a
+ * second passes (the Sleep Timer, the battery). While a key is down, 10 ms:
+ * the sleep only sees keys going down, and a held arrow repeats. */
+static void wait_a_moment(void) {
+    if (on_usb()) {
+        cpuclock_set_fast(true);
+        sleep_ms(10);
+        return;
+    }
+    cpuclock_set_fast(false);
+    if (held)
+        sleep_ms(10);
+    else
+        keyboard_wait_any(make_timeout_time_ms(1000));
+}
+
 /* ===================== the PX's lists (ui.h) ===================== */
 
 /* The port ui.c draws and reads keys through: the catalog's lists look
  * and work as the PX's menus. */
 
 static bool shift;
-static uint64_t last_key;
 
 static void port_fill(int x, int y, int w, int h, int black) {
     int x1 = x + w - 1, y1 = y + h - 1;
@@ -343,9 +456,9 @@ static int port_key(void) {
             shift = false;
             return place;
         }
-        if (time_us_64() - last_key > IDLE_LEAVE_US)
+        if (time_to_turn_off())
             return PX_UI_QUIT;
-        sleep_ms(10);
+        wait_a_moment();
     }
 }
 
@@ -383,7 +496,6 @@ static void next_mode(void) {
     if (alpha == 0)
         menu = menu_before_alpha;
 }
-static int recall = -1; /* the history entry brought back (SHIFT ▲ goes on before it), -1 none */
 static bool clearing;   /* CLEAR's menu is up (SHIFT then BSP on an empty line) */
 static char answer[ANSWER_MAX];
 
@@ -410,14 +522,13 @@ static void delete_before(int n) {
 static void clear_line(void) {
     line_len = cursor = 0;
     line[0] = 0;
-    recall = -1;
 }
 
 /* What the top row is now. */
 /* CLEAR's menu, as the HP-42S's (CLST, the stack); CLV forgets every
  * variable (after x:=5, solve(...,x) can't solve for x). */
 static const soft_t clear_menu[6] = {
-        {"CLST", NULL}, {"CLV", NULL}, {"", ""}, {"", ""}, {"", ""}, {"EXIT", NULL},
+        {"CLST", NULL}, {"CLV", NULL}, {"", ""}, {"", ""}, {"", ""}, {"BACK", NULL},
 };
 
 static const soft_t *top_row(void) {
@@ -562,7 +673,7 @@ static void draw_status(void) {
 static void draw(const char *status) {
     display_clear();
     draw_status();
-    draw_history();
+    draw_history(browse.on ? browse_skip() : 0);
     if (pick.on)
         draw_pick();
     /* The line: its end, if it's longer than the screen; the mode before it. */
@@ -585,10 +696,11 @@ static void draw(const char *status) {
         int x = (marked + cursor - view) * font_8x12.advance;
         display_fill_rect((uint8_t) x, INPUT_Y + 12, (uint8_t) (x + font_8x12.advance - 2), INPUT_Y + 13, true);
     }
-    if (pick.on) {
+    if (pick.on || browse.on) {
         /* No tabs: the top row types letters while the list is up (a USE
          * tab on F1 typed an "a"); what the keys do instead. */
-        static const char hint[] = "Use ENTER  \x5e\x0e  \x10  EXIT";
+        const char *hint = pick.on ? "Use ENTER  \x5e\x0e  \x10  EXIT"
+                                   : "ENTER:edit \rENTER:answer \x10:drop \r\x0e:view";
         display_fill_rect(0, TABS_Y, DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1, true);
         display_draw_string(&font_6x8, hint, 2, TABS_Y + 2, 0xFF);
     } else {
@@ -759,7 +871,6 @@ static void drop(int n) {
         free(history[history_count].in);
         free(history[history_count].out);
     }
-    recall = -1;
 }
 
 /* CLEAR's CLST (stack) or CLV (variables), asked first. */
@@ -790,10 +901,11 @@ static void clear_what(bool stack) {
 /* A key going down, waiting; false at the idle timeout. */
 static bool wait_key(uint8_t *row, uint8_t *col) {
     while (!next_key(row, col)) {
-        if (time_us_64() - last_key > IDLE_LEAVE_US)
+        if (time_to_turn_off())
             return false;
-        sleep_ms(10);
+        wait_a_moment();
     }
+    cpuclock_set_fast(true);
     last_key = time_us_64();
     return true;
 }
@@ -858,7 +970,60 @@ static bool complete_name(void) {
     return true;
 }
 
-/* EXIT on the empty line: back to the PX, if so. The dialog dims the
+/* The stack browsed (▲ on an empty line): the picked entry dithered, X
+ * first; ▲ ▼ move (stopping at the ends: on a long stack a wrap would throw
+ * you across it), ENTER copies its line onto the line to change and
+ * evaluate again, SHIFT then ENTER its answer, BSP drops it, SHIFT then ▼
+ * shows its answer whole, EXIT goes back. False when the idle timeout
+ * said to leave. */
+static bool browse_stack(void) {
+    if (history_count == 0)
+        return true;
+    browse.on = true;
+    browse.sel = history_count - 1;
+    while (browse.on) {
+        char where[24];
+        snprintf(where, sizeof(where), "Stack %d of %d", history_count - browse.sel, history_count);
+        draw(where);
+        uint8_t row, col;
+        if (!wait_key(&row, &col)) {
+            browse.on = false;
+            return false;
+        }
+        int code = key_matrix[row][col];
+        bool was_shift = shift;
+        shift = false;
+        if (code == HPK_SHIFT)
+            shift = !was_shift;
+        else if (code == HPK_UP && browse.sel > 0) {
+            browse.sel--;
+            repeat_arrow = true;
+        } else if (code == HPK_DOWN && was_shift) {
+            swallow_key();
+            ui_view_leave(&cas_ui, "Answer", history[browse.sel].out, "BACK");
+        } else if (code == HPK_DOWN && browse.sel < history_count - 1) {
+            browse.sel++;
+            repeat_arrow = true;
+        } else if (code == HPK_ENTER) {
+            clear_line();
+            type(was_shift ? history[browse.sel].out : history[browse.sel].in);
+            browse.on = false;
+        } else if (code == HPK_BSP) { /* this entry dropped */
+            free(history[browse.sel].in);
+            free(history[browse.sel].out);
+            memmove(history + browse.sel, history + browse.sel + 1,
+                    sizeof(history[0]) * (size_t) (history_count - browse.sel - 1));
+            history_count--;
+            if (browse.sel >= history_count)
+                browse.sel = history_count - 1;
+            browse.on = history_count > 0;
+        } else if (code == HPK_EXIT)
+            browse.on = false;
+    }
+    return true;
+}
+
+/* SHIFT then EXIT: back to the PX, if so. The dialog dims the
  * screen it's drawn over; the screen is drawn again after. */
 static bool ask_quit(void) {
     swallow_key(); /* the EXIT that asked */
@@ -1015,14 +1180,16 @@ static bool on_key(uint8_t row, uint8_t col) {
             type(text);
         return true;
     }
-    if (code == HPK_EXIT && line_len == 0 && menu != 0) {
-        menu = 0;
-        return true;
-    }
+    /* SHIFT then EXIT: back to Plus42, asked first (the user's choice: a
+     * plain EXIT, pressed to clear the line, can't leave the CAS). EXIT
+     * clears the line, then goes back to the first menu. */
+    if (code == HPK_EXIT && was_shift)
+        return !ask_quit();
     if (code == HPK_EXIT) {
-        if (line_len == 0)
-            return !ask_quit();
-        clear_line();
+        if (line_len > 0)
+            clear_line();
+        else
+            menu = 0;
         return true;
     }
     if (code == HPK_ENTER) {
@@ -1034,9 +1201,24 @@ static bool on_key(uint8_t row, uint8_t col) {
         }
         return true;
     }
-    if (code == HPK_RDN && !was_shift && !alpha) { /* R↓: the stack's last answer dropped */
-        drop(1);
-        return true;
+    /* The stack, as the HP-42S's with X at the bottom (each entry a line
+     * and its answer; ANS is X): R↓ rolls it down, the bottom entry to the
+     * top; X<>Y swaps the bottom two. */
+    if (code == HPK_RDN && !was_shift && !alpha) {
+        if (history_count > 1) {
+            entry_t x = history[history_count - 1];
+            memmove(history + 1, history, sizeof(history[0]) * (size_t) (history_count - 1));
+            history[0] = x;
+        }
+            return true;
+    }
+    if (code == HPK_SWAP && !was_shift && !alpha) {
+        if (history_count > 1) {
+            entry_t x = history[history_count - 1];
+            history[history_count - 1] = history[history_count - 2];
+            history[history_count - 2] = x;
+        }
+            return true;
     }
     if (code == HPK_BSP && was_shift) { /* CLEAR: the line, or on an empty one CLEAR's menu */
         clearing = line_len == 0;
@@ -1045,29 +1227,19 @@ static bool on_key(uint8_t row, uint8_t col) {
     }
     if (code == HPK_CHS && was_shift) /* MODES */
         return settings();
-    if (code == HPK_BSP) {
-        delete_before(1);
-        return true;
-    }
-    if (code == HPK_SWAP && was_shift) { /* LASTx: the last answer */
-        if (history_count > 0 && history[history_count - 1].out != NULL)
-            type(history[history_count - 1].out);
+    if (code == HPK_BSP) { /* on an empty line, as the HP 48's: the stack's bottom dropped */
+        if (line_len == 0)
+            drop(1);
+        else
+            delete_before(1);
         return true;
     }
     /* SHIFT then ▼: the name at the cursor completed. */
     if (code == HPK_DOWN && was_shift)
         return complete_name();
-    /* SHIFT then ▲, and ▲ on an empty line: an earlier line brought back,
-     * to change and evaluate again (SHIFT then ▲ again: the one before). */
-    if (code == HPK_UP && (was_shift || line_len == 0)) {
-        if (history_count == 0)
-            return true;
-        int back = recall < 0 || line_len == 0 ? history_count - 1 : recall > 0 ? recall - 1 : 0;
-        clear_line();
-        recall = back;
-        type(history[recall].in);
-        return true;
-    }
+    /* ▲ on an empty line: the stack, to pick an entry from. */
+    if (code == HPK_UP && line_len == 0 && !was_shift)
+        return browse_stack();
     /* ▲ ▼: the cursor back and forward, round from one end to the other
      * (the quick way to the start or the end); held, they repeat. */
     if (code == HPK_UP || code == HPK_DOWN) {
@@ -1109,6 +1281,16 @@ static bool console_poll(void) {
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         const char *in = console_feed(c);
+        if (in != NULL && strcmp(in, "!STATUS") == 0) { /* the CAS's own, as the PX's !STATUS */
+            uint32_t used, peak;
+            giac_bridge_heap(&used, &peak);
+            int mv = battery_read_mv();
+            printf("clock: %lu MHz\nbattery: %d mV, level %d\nusb: %s\nsleep timer: %lu min\nheap: %lu KB in use\n> ",
+                   (unsigned long) (clock_get_hz(clk_sys) / 1000000), mv, battery_level(),
+                   on_usb() ? "a computer has it" : "no", (unsigned long) sleep_minutes,
+                   (unsigned long) (used / 1024));
+            return false;
+        }
         if (in != NULL) {
             evaluate_from(in, false, true);
             return true;
@@ -1232,7 +1414,6 @@ static void cas_loop(void) {
     display_init();
     keyboard_init();
     console_init(console_write);
-    battery_init();
     draw("Starting Giac...");
     giac_bridge_init();
     session_load();
@@ -1246,25 +1427,51 @@ static void cas_loop(void) {
     while (true) {
         bool changed = false;
         if (next_key(&row, &col)) {
+            cpuclock_set_fast(true); /* full speed for the work: Giac, drawing */
             last_key = time_us_64();
             if (!on_key(row, col))
                 leave();
             changed = true;
         }
-        if (console_poll())
+        if (console_poll()) {
+            last_key = time_us_64();
             changed = true;
+        }
         if (changed)
             draw(NULL);
-        if (time_us_64() - last_key > IDLE_LEAVE_US)
+        if (time_to_turn_off())
             leave();
-        sleep_ms(10);
+        /* The gauge, every few seconds while nothing happens: drawn only
+         * on keys, it kept a level from the start (the divider still
+         * settling) and never followed the battery down. */
+        static uint64_t gauge_checked;
+        static int gauge_shown = -1;
+        if (!changed && time_us_64() - gauge_checked > 3000000) {
+            gauge_checked = time_us_64();
+            int level = battery_level();
+            if (level != gauge_shown) {
+                gauge_shown = level;
+                draw(NULL);
+            }
+        }
+        if (!changed)
+            wait_a_moment();
     }
 }
 
 int main(void) {
+    cpuclock_init(); /* first, as the PX's: the peripheral clock SPI is set up with, for the speed changes */
+    /* Next: the battery's pin comes out of the restart pulled down, which
+     * drags its 1M/1M divider low, and it takes a while to come back -- the
+     * first gauge read empty. Off the pull as early as can be. */
+    battery_init();
+    if (CAS_SLEEP_MINUTES <= 24 * 60)
+        sleep_minutes = CAS_SLEEP_MINUTES;
     stdio_init_all(); /* the USB console: testing, and picotool's restart */
     flash_safe_execute_core_init(); /* core 1 parks this core to write the session */
     multicore_launch_core1_with_stack(cas_loop, core1_stack, sizeof(core1_stack));
-    while (true)
+    while (true) {
+        cpuclock_core0_before_sleep(); /* deep only during core 1's key wait */
         __wfe();
+    }
 }

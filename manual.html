@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PX-42F CAS: Typing, Editing and the Stack</title>
+<style>
+  :root {
+    --ink: #1d1d1f; --soft: #5a5a60; --line: #d9d9de; --tint: #f4f4f6;
+    --accent: #1f5fae; --key-bg: #2b2b2e; --key-ink: #fff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #ececef; --soft: #a5a5ad; --line: #3a3a40; --tint: #1f1f23;
+            --accent: #7fb0ff; --key-bg: #e8e8ec; --key-ink: #111; }
+    body { background: #141417; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 22px 80px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--soft); margin: 0 0 28px; }
+  h2 { font-size: 22px; margin: 44px 0 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  p, li { max-width: 70ch; }
+  nav { background: var(--tint); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; margin-bottom: 8px; }
+  nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav a { color: var(--accent); text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; border-radius: 5px; background: var(--key-bg);
+        color: var(--key-ink); font: 600 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center;
+        white-space: nowrap; vertical-align: 1px; }
+  code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--tint); padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0 18px; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { font-weight: 600; color: var(--soft); font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; }
+  td:first-child { white-space: nowrap; }
+  .note { border-left: 3px solid var(--accent); background: var(--tint); padding: 10px 14px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+  .screen { font: 14px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; background: #eceee6; color: #1b1b1b;
+            border: 2px solid #9a9c92; border-radius: 6px; padding: 0; width: 100%; max-width: 520px; margin: 12px 0 18px;
+            overflow: hidden; }
+  .screen div { padding: 2px 10px; white-space: pre; }
+  .screen .bar { background: #1b1b1b; color: #eceee6; }
+  .screen .rule { border-top: 1px solid #1b1b1b; }
+  .screen .sel { background-image: radial-gradient(#1b1b1b 0.7px, transparent 0.8px); background-size: 4px 4px;
+                 border-top: 1px solid #1b1b1b; border-bottom: 1px solid #1b1b1b; }
+  .screen .tabs { display: flex; gap: 3px; padding: 3px 3px 0; }
+  .screen .tabs span { flex: 1; background: #1b1b1b; color: #eceee6; text-align: center; border-radius: 4px 4px 0 0; padding: 1px 0; }
+  .right { text-align: right; }
+  footer { margin-top: 56px; color: var(--soft); font-size: 14px; border-top: 1px solid var(--line); padding-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>PX-42F CAS</h1>
+<p class="sub">Typing, editing and the stack: how to use Giac, the computer algebra system, on the PX-42F.</p>
+
+<nav>
+<ol>
+  <li><a href="#start">Opening and leaving the CAS</a></li>
+  <li><a href="#screen">The screen</a></li>
+  <li><a href="#typing">Typing an expression</a></li>
+  <li><a href="#menus">The soft menus</a></li>
+  <li><a href="#alpha">Letters: ALPHA</a></li>
+  <li><a href="#editing">Editing the line</a></li>
+  <li><a href="#complete">Completing a name</a></li>
+  <li><a href="#evaluate">Evaluating</a></li>
+  <li><a href="#stack">The stack</a></li>
+  <li><a href="#browse">Browsing the stack</a></li>
+  <li><a href="#store">Storing values and functions</a></li>
+  <li><a href="#catalog">The catalog</a></li>
+  <li><a href="#settings">CAS Settings</a></li>
+  <li><a href="#session">What's kept between sessions</a></li>
+  <li><a href="#console">Using the CAS from a computer</a></li>
+  <li><a href="#keys">Every key at a glance</a></li>
+</ol>
+</nav>
+
+<h2 id="start">1. Opening and leaving the CAS</h2>
+<p>Open the CAS from its icon on the PX-42F's home screen. The calculator restarts into the CAS; it takes a moment.</p>
+<p>To go back to Plus42, press <kbd>SHIFT</kbd> <kbd>EXIT</kbd> and choose <strong>OK</strong> at <em>Quit CAS?</em> The CAS saves your session first (it shows <em>Saving...</em>). A plain <kbd>EXIT</kbd> never leaves the CAS: it only clears the line.</p>
+<p>After the PX-42F's Sleep Timer without a key (Settings → Sleep Timer; not while a computer is connected over USB), or when the battery is empty, the CAS saves its session and the calculator turns off. <kbd>ON</kbd> brings you straight back into the CAS.</p>
+
+<h2 id="screen">2. The screen</h2>
+<div class="screen">
+  <div class="bar">RAD EXACT                  [#] ▮▮▮</div>
+  <div>factor(x^2-1)</div>
+  <div class="right">(x-1)·(x+1)</div>
+  <div>1/2+1/3</div>
+  <div class="right">5/6</div>
+  <div class="rule">&gt; sin(π/6)_</div>
+  <div class="tabs"><span>Σ+</span><span>1/x</span><span>√x</span><span>LOG</span><span>LN</span><span>MORE</span></div>
+</div>
+<ul>
+  <li><strong>The status bar</strong>, at the top, shows how answers will come out: the angle (<code>RAD</code>, <code>DEG</code> or <code>GRD</code>), <code>EXACT</code> or <code>DECIMAL</code>, <code>SCI</code> or <code>ENG</code> when set, and <code>CPLX</code> when complex numbers are on. At the right: the keyboard's mode (<code>[#]</code>, <code>[a]</code> or <code>[A]</code>, see <a href="#alpha">ALPHA</a>), the SHIFT sign ↵ while SHIFT is on, and the battery.</li>
+  <li><strong>The stack</strong> fills the middle: each line you evaluated on the left, its answer on the right, the newest at the bottom. Answers are drawn as mathematics (fractions stacked, powers raised, roots, matrices in brackets). One that can't be, or is too big, is shown as text.</li>
+  <li><strong>The line</strong>, under the rule, is what you're typing. The cursor is a line under the character where typing goes in.</li>
+  <li><strong>The soft menu</strong> at the bottom: what the top row of keys types (<a href="#menus">section 4</a>).</li>
+</ul>
+
+<h2 id="typing">3. Typing an expression</h2>
+<p>The keys type what's printed on them, wherever Giac has the same thing. Digits, <kbd>+</kbd> <kbd>−</kbd> <kbd>×</kbd> <kbd>÷</kbd>, <kbd>.</kbd> and the functions all go in at the cursor.</p>
+<table>
+  <tr><th>Key</th><th>Types</th><th>With SHIFT</th></tr>
+  <tr><td><kbd>SIN</kbd> <kbd>COS</kbd> <kbd>TAN</kbd></td><td><code>sin(</code> <code>cos(</code> <code>tan(</code></td><td><code>asin(</code> <code>acos(</code> <code>atan(</code></td></tr>
+  <tr><td><kbd>STO</kbd></td><td><code>=</code>, for equations</td><td><code>i</code> (COMPLEX)</td></tr>
+  <tr><td><kbd>R↓</kbd></td><td>rolls the stack (<a href="#stack">section 9</a>)</td><td><code>π</code></td></tr>
+  <tr><td><kbd>X&lt;&gt;Y</kbd></td><td>swaps the stack's bottom two</td><td><code>ANS</code> (LASTx)</td></tr>
+  <tr><td><kbd>+/−</kbd></td><td>changes the line's sign</td><td>CAS Settings (MODES)</td></tr>
+  <tr><td><kbd>E</kbd></td><td><code>e</code> (as in <code>2e-3</code>, or the constant e)</td><td></td></tr>
+  <tr><td><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></td><td>digits</td><td><code>solve(</code> (SOLVER), <code>int(</code> (∫), <code>[</code> (MATRIX)</td></tr>
+  <tr><td><kbd>1</kbd></td><td>1</td><td><code>:=</code> (ASSIGN)</td></tr>
+  <tr><td><kbd>×</kbd></td><td><code>*</code></td><td><code>comb(</code> (PROB)</td></tr>
+  <tr><td><kbd>+</kbd></td><td><code>+</code></td><td>the catalog (CATALOG)</td></tr>
+</table>
+<p>Keys printed with something Giac doesn't have (RCL, the other SHIFT legends) type nothing.</p>
+
+<h3>π and ≠</h3>
+<p>π is shown as π on the line and given to Giac as <code>pi</code>; a <code>*</code> is put in where it touches a number or a name, so <code>2π</code> works. The same goes for ≠ (Giac's <code>!=</code>).</p>
+
+<h3>ANS: the last answer</h3>
+<p><code>ANS</code> stands for the last answer (the stack's bottom entry). Type it with <kbd>SHIFT</kbd> <kbd>X&lt;&gt;Y</kbd> (LASTx) or <kbd>SHIFT</kbd> <kbd>Σ+</kbd>. It can go anywhere: <code>2ANS</code>, <code>sin(ANS)</code>, <code>ANS^2-ANS</code>.</p>
+<p>An operator pressed first on an empty line works on the last answer by itself: <kbd>×</kbd> makes the line <code>ANS*</code>, so you can go on with <kbd>2</kbd> <kbd>ENTER</kbd>. This works for <kbd>+</kbd> <kbd>−</kbd> <kbd>×</kbd> <kbd>÷</kbd>, <code>^</code>, x² and <code>!</code>.</p>
+
+<h3>The sign of the line</h3>
+<p><kbd>+/−</kbd> changes the sign of the whole line, and pressing it again undoes it: <code>5</code> becomes <code>-5</code>, and <code>x+1</code> becomes <code>-(x+1)</code>. On an empty line it gives <code>-ANS</code>. To start a negative number, type the number and press <kbd>+/−</kbd>.</p>
+
+<h2 id="menus">4. The soft menus</h2>
+<p>The top row of keys (and <kbd>XEQ</kbd>) types what the tabs at the bottom of the screen show. The last tab is always <strong>MORE</strong>: it shows the next menu, <kbd>SHIFT</kbd> <kbd>MORE</kbd> the one before, and <kbd>EXIT</kbd> on an empty line goes back to the first.</p>
+<table>
+  <tr><th>Menu</th><th>Tabs</th></tr>
+  <tr><td>1, the printed keys</td><td>Σ+ <code>sum(</code> · 1/x <code>1/</code> · √x <code>sqrt(</code> · LOG <code>log10(</code> · LN <code>ln(</code><br>With SHIFT: ANS · y<sup>x</sup> <code>^</code> · x² <code>^2</code> · 10<sup>x</sup> <code>10^</code> · e<sup>x</sup> <code>exp(</code></td></tr>
+  <tr><td>2</td><td><code>x</code> <code>(</code> <code>)</code> <code>^</code> <code>i</code></td></tr>
+  <tr><td>3</td><td><code>,</code> <code>[</code> <code>]</code> <code>;</code> <code>:=</code></td></tr>
+  <tr><td>4</td><td><code>=</code> <code>≠</code> <code>&lt;</code> <code>&gt;</code> <code>!</code> (type <code>&lt;</code> then <code>=</code> for ≤)</td></tr>
+  <tr><td>5, commands</td><td>FACTR <code>factor(</code> · EXPND <code>expand(</code> · SOLVE <code>solve(</code> · INT <code>int(</code> · DIFF <code>diff(</code></td></tr>
+  <tr><td>6, commands</td><td>SIMPL <code>simplify(</code> · LIMIT <code>limit(</code> · SERIE <code>series(</code> · SUBST <code>subst(</code> · EVALF <code>evalf(</code></td></tr>
+</table>
+
+<h2 id="alpha">5. Letters: ALPHA</h2>
+<p><kbd>SHIFT</kbd> <kbd>ENTER</kbd> (ALPHA) steps through three modes, shown in the status bar:</p>
+<table>
+  <tr><th>Mode</th><th>The keys type</th></tr>
+  <tr><td><code>[#]</code></td><td>what's printed on them (section 3)</td></tr>
+  <tr><td><code>[a]</code></td><td>the letters printed beside them, in lower case. Giac's commands are lower case (<code>factor</code>, not <code>FACTOR</code>), so this comes first.</td></tr>
+  <tr><td><code>[A]</code></td><td>the same letters in capitals</td></tr>
+</table>
+<p>In ALPHA the top row types A to F, and <kbd>SHIFT</kbd> then the top row types the menu's tabs; ALPHA opens on menu 2 (<code>x ( ) ^ i</code>), the one you need after a name. <kbd>SHIFT</kbd> and a digit types the digit, <kbd>SHIFT</kbd> on ÷ × − + types the sign, and <kbd>SHIFT</kbd> on the I to O keys types <code>π ( ) " &lt; &gt; ^</code>. The dot key types a comma (<kbd>SHIFT</kbd> <kbd>.</kbd> a point), and <kbd>+</kbd> a space.</p>
+<p class="note">With <strong>Use i</strong> on in CAS Settings, a capital <code>I</code> on its own is read as the imaginary unit, so <code>56+8I</code> typed in capitals is a complex number.</p>
+
+<h2 id="editing">6. Editing the line</h2>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td><kbd>▲</kbd> <kbd>▼</kbd></td><td>Move the cursor back and forward. At the start, <kbd>▲</kbd> jumps to the end; at the end, <kbd>▼</kbd> jumps to the start: the quick way to either end. Held, they repeat.</td></tr>
+  <tr><td><kbd>←</kbd></td><td>Deletes the character before the cursor. On an empty line, drops the stack's bottom entry.</td></tr>
+  <tr><td><kbd>SHIFT</kbd> <kbd>←</kbd></td><td>CLEAR: clears the line. On an empty line it opens the CLEAR menu: <strong>CLST</strong> clears the stack, <strong>CLV</strong> forgets every stored variable (both ask first), <strong>BACK</strong> closes it.</td></tr>
+  <tr><td><kbd>EXIT</kbd></td><td>Clears the line; on an empty line, goes back to the first menu.</td></tr>
+  <tr><td><kbd>+/−</kbd></td><td>Changes the whole line's sign (section 3).</td></tr>
+</table>
+<p>To change an earlier line, bring it back from the stack: <kbd>▲</kbd> on an empty line, pick it, <kbd>ENTER</kbd> (<a href="#browse">section 10</a>).</p>
+
+<h2 id="complete">7. Completing a name</h2>
+<p>Type the start of a command or a stored name, then <kbd>SHIFT</kbd> <kbd>▼</kbd>. If only one name fits, it's typed at once, with its <code>(</code>. If several fit, a list opens over the stack:</p>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td>letters</td><td>go on the line and narrow the list. Every key with a letter types it while the list is open, whatever the mode.</td></tr>
+  <tr><td><kbd>←</kbd></td><td>takes a letter off and widens the list; with none left, closes it</td></tr>
+  <tr><td><kbd>▲</kbd> <kbd>▼</kbd></td><td>move in the list (held, they repeat)</td></tr>
+  <tr><td><kbd>ENTER</kbd></td><td>takes the name</td></tr>
+  <tr><td><kbd>EXIT</kbd></td><td>closes the list, keeping what you typed</td></tr>
+</table>
+<p>The names come from what you've stored with <code>:=</code> (first) and from every command Giac knows. Upper and lower case don't matter: <code>fac</code> and <code>FAC</code> both find <code>factor</code> and <code>factorial</code>. Giac's French names (<code>factoriser</code>, <code>resoudre</code>...) still work when typed, but aren't offered.</p>
+
+<h2 id="evaluate">8. Evaluating</h2>
+<table>
+  <tr><th>Key</th><th>Does</th></tr>
+  <tr><td><kbd>ENTER</kbd></td><td>Evaluates the line, wherever the cursor is. The line and its answer go on the stack.</td></tr>
+  <tr><td><kbd>R/S</kbd></td><td>Evaluates the line as a decimal number: <code>1/3</code> gives <code>0.333333333</code>. On an empty line, turns the last answer into a decimal.</td></tr>
+  <tr><td><kbd>EXIT</kbd>, held</td><td>Stops a long evaluation (<em>Stopped (EXIT)</em>). The next line works as usual.</td></tr>
+</table>
+<p>The number of digits of a decimal follows <strong>Digits</strong> in CAS Settings.</p>
+
+<h2 id="stack">9. The stack</h2>
+<p>The stack works like the HP-42S's, with X at the bottom: each entry is a line and its answer, and <code>ANS</code> is always X.</p>
+<table>
+  <tr><th>Key</th><th>Does</th></tr>
+  <tr><td><kbd>R↓</kbd></td><td>Rolls the stack down: X moves to the top, and every other entry moves down one.</td></tr>
+  <tr><td><kbd>X&lt;&gt;Y</kbd></td><td>Swaps X and Y, the bottom two.</td></tr>
+  <tr><td><kbd>←</kbd> on an empty line</td><td>Drops X.</td></tr>
+  <tr><td><kbd>SHIFT</kbd> <kbd>←</kbd>, then CLST</td><td>Clears the whole stack (asks first).</td></tr>
+</table>
+<p>To use an older answer, bring it down to X with <kbd>X&lt;&gt;Y</kbd> or <kbd>R↓</kbd>, then use it with an operator: <kbd>×</kbd> <kbd>2</kbd> <kbd>ENTER</kbd> gives <code>ANS*2</code>.</p>
+
+<h2 id="browse">10. Browsing the stack</h2>
+<p><kbd>▲</kbd> on an empty line lets you pick any entry. The picked one is marked with a light dot pattern and lines at its edges; the line shows where you are (<em>Stack 2 of 5</em>), and the bottom row what the keys do.</p>
+<div class="screen">
+  <div class="bar">RAD EXACT                  [#] ▮▮▮</div>
+  <div>factor(x^2-1)</div>
+  <div class="right">(x-1)·(x+1)</div>
+  <div class="sel">a:=5</div>
+  <div class="sel right">5</div>
+  <div>1/2+1/3</div>
+  <div class="right">5/6</div>
+  <div class="rule">&gt; Stack 2 of 3</div>
+  <div class="bar">ENTER:edit ↵ENTER:answer ←:drop ↵▼:view</div>
+</div>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td><kbd>▲</kbd> <kbd>▼</kbd></td><td>Move up and down; they stop at the ends. The stack scrolls to keep the picked entry in view.</td></tr>
+  <tr><td><kbd>ENTER</kbd></td><td>Copies the entry's line onto the line, to change it and evaluate again. The entry stays.</td></tr>
+  <tr><td><kbd>SHIFT</kbd> <kbd>ENTER</kbd></td><td>Copies its answer instead.</td></tr>
+  <tr><td><kbd>←</kbd></td><td>Drops the picked entry.</td></tr>
+  <tr><td><kbd>SHIFT</kbd> <kbd>▼</kbd></td><td>Shows its answer whole, a page at a time: for answers too long for the stack.</td></tr>
+  <tr><td><kbd>EXIT</kbd></td><td>Back to the line.</td></tr>
+</table>
+
+<h2 id="store">11. Storing values and functions</h2>
+<p><code>:=</code> stores: <code>a:=5</code> keeps 5 in <code>a</code>, and <code>f(x):=x^2+1</code> defines a function, so <code>f(3)</code> gives 10. <code>=</code> doesn't store anything: it writes an equation, for commands such as <code>solve(x^2=2,x)</code> or <code>subst(x^2+1,x=3)</code>.</p>
+<p class="note">A stored name stays stored. After <code>x:=5</code>, <code>solve(x^2=2,x)</code> no longer works, because <code>x</code> is 5. <kbd>SHIFT</kbd> <kbd>←</kbd> on an empty line, then <strong>CLV</strong>, forgets every stored name (or <code>purge(x)</code> forgets one).</p>
+
+<h2 id="catalog">12. The catalog</h2>
+<p><kbd>SHIFT</kbd> <kbd>+</kbd> (CATALOG) lists Giac's most useful commands by topic: Algebra, Calculus, Solve, Matrices, Arithmetic, Complex, Numbers, Trigonometry. Each is shown as an example, such as <code>taylor(sin(x),x=0,5)</code>, which says what goes inside the parentheses. Pick a topic, then a command, and <kbd>ENTER</kbd> (USE) types its name and <code>(</code>. The catalog remembers where you were in each topic.</p>
+
+<h2 id="settings">13. CAS Settings</h2>
+<p><kbd>SHIFT</kbd> <kbd>+/−</kbd> (MODES) opens CAS Settings, laid out as the HP Prime's, on three pages picked by the tabs <strong>PAGE1</strong>, <strong>PAGE2</strong> and <strong>INFO</strong>. <kbd>▲</kbd> <kbd>▼</kbd> move, <kbd>ENTER</kbd> changes the setting, <strong>BACK</strong> closes. Each change counts at once.</p>
+<table>
+  <tr><th>Page</th><th>Settings</th></tr>
+  <tr><td>PAGE1</td><td>Angle Measure (radians, degrees, grads) · Number Format (standard, scientific, engineering) · Digits · Integers (decimal, hex, octal, binary) · Simplify (none, minimum, maximum) · Exact · Complex · Use √ · Use i · Principal · Increasing</td></tr>
+  <tr><td>PAGE2</td><td>Recursive Evaluation · Recursive Replacement · Recursive Function · Epsilon · Probability · Newton · Math Display (answers as mathematics, or as plain text)</td></tr>
+  <tr><td>INFO</td><td>The program, its build date, Giac's version and licence; <strong>Credits</strong> (<kbd>ENTER</kbd>) shows them all.</td></tr>
+</table>
+
+<h2 id="session">14. What's kept between sessions</h2>
+<p>When you leave the CAS, it saves its session, and the next time it starts everything is back:</p>
+<ul>
+  <li>the settings,</li>
+  <li>the stack, every line and its answer,</li>
+  <li>what you stored with <code>:=</code> (the CAS stores it again as it starts).</li>
+</ul>
+<p>The session is kept in the CAS's own part of the flash, in two copies written in turn, so a power cut while saving keeps the one before. Updating the CAS or the PX-42F firmware doesn't erase it.</p>
+<p class="note">The session is saved only when you leave (<kbd>SHIFT</kbd> <kbd>EXIT</kbd>, or turning off by the Sleep Timer). If the calculator loses power or crashes while the CAS is open, what changed since you last left is lost.</p>
+
+<h2 id="console">15. Using the CAS from a computer</h2>
+<p>Connect the PX-42F with USB while the CAS is open, and open its serial port in a terminal (on a Mac, <code>screen /dev/cu.usbmodem*</code>; on Windows, PuTTY). Each line you type is evaluated as if typed on the keys, and goes on the calculator's stack too; lines evaluated on the keys show up in the terminal as well.</p>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td><kbd>Tab</kbd></td><td>Completes the name before the cursor; pressed again, lists what fits.</td></tr>
+  <tr><td><kbd>←</kbd> <kbd>→</kbd>, <kbd>Home</kbd> <kbd>End</kbd> (or <kbd>Ctrl-A</kbd> <kbd>Ctrl-E</kbd>)</td><td>Move the cursor.</td></tr>
+  <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Bring back earlier lines typed there.</td></tr>
+  <tr><td><kbd>Backspace</kbd>, <kbd>Ctrl-U</kbd></td><td>Delete a character, the whole line.</td></tr>
+  <tr><td><code>!HELP</code></td><td>Shows these keys.</td></tr>
+  <tr><td><code>!COST ON</code> / <code>!COST OFF</code></td><td>Shows each answer's time and memory, or not.</td></tr>
+</table>
+<p>π and ≠ can be typed as such.</p>
+
+<h2 id="keys">16. Every key at a glance</h2>
+<table>
+  <tr><th>Key</th><th>Alone</th><th>With SHIFT</th></tr>
+  <tr><td><kbd>Σ+</kbd> <kbd>1/x</kbd> <kbd>√x</kbd> <kbd>LOG</kbd> <kbd>LN</kbd></td><td>the soft menu's tabs (menu 1: sum, 1/, sqrt, log10, ln)</td><td>menu 1: ANS, ^, ^2, 10^, exp</td></tr>
+  <tr><td><kbd>XEQ</kbd></td><td>MORE: the next menu</td><td>the menu before</td></tr>
+  <tr><td><kbd>STO</kbd></td><td><code>=</code></td><td><code>i</code></td></tr>
+  <tr><td><kbd>RCL</kbd></td><td>nothing</td><td>nothing</td></tr>
+  <tr><td><kbd>R↓</kbd></td><td>roll the stack down</td><td><code>π</code></td></tr>
+  <tr><td><kbd>SIN</kbd> <kbd>COS</kbd> <kbd>TAN</kbd></td><td><code>sin(</code> <code>cos(</code> <code>tan(</code></td><td>their inverses</td></tr>
+  <tr><td><kbd>ENTER</kbd></td><td>evaluate</td><td>ALPHA: # → a → A</td></tr>
+  <tr><td><kbd>X&lt;&gt;Y</kbd></td><td>swap X and Y</td><td><code>ANS</code> (LASTx)</td></tr>
+  <tr><td><kbd>+/−</kbd></td><td>the line's sign</td><td>CAS Settings</td></tr>
+  <tr><td><kbd>E</kbd></td><td><code>e</code></td><td>nothing</td></tr>
+  <tr><td><kbd>←</kbd></td><td>delete; on an empty line, drop X</td><td>clear the line; on an empty one, the CLEAR menu</td></tr>
+  <tr><td><kbd>▲</kbd></td><td>cursor back; on an empty line, browse the stack</td><td>cursor back</td></tr>
+  <tr><td><kbd>▼</kbd></td><td>cursor forward</td><td>complete the name</td></tr>
+  <tr><td><kbd>7</kbd> <kbd>8</kbd> <kbd>9</kbd></td><td>digits</td><td><code>solve(</code> <code>int(</code> <code>[</code></td></tr>
+  <tr><td><kbd>1</kbd></td><td>1</td><td><code>:=</code></td></tr>
+  <tr><td><kbd>×</kbd></td><td><code>*</code></td><td><code>comb(</code></td></tr>
+  <tr><td><kbd>+</kbd></td><td><code>+</code></td><td>the catalog</td></tr>
+  <tr><td><kbd>R/S</kbd></td><td>evaluate as a decimal</td><td>nothing</td></tr>
+  <tr><td><kbd>EXIT</kbd></td><td>clear the line, then the first menu; held, stop an evaluation</td><td>Quit CAS?</td></tr>
+</table>
+
+<footer>
+  PX-42F CAS: designed by Alex Garza for the PX-42F. Giac 2.1.0 by Bernard Parisse (Institut Fourier, Université Grenoble Alpes), GNU GPL version 3. libtommath by Tom St Denis, public domain.
+</footer>
+
+</main>
+</body>
+</html>

@@ -6,8 +6,11 @@ the PX-42F calculator.
 
 It is a program of its own, separate from the PX-42F firmware (Plus42), in the
 calculator's flash from 11 MB. The firmware starts it from its **CAS** icon,
-and EXIT on an empty line goes back. The two take turns through a restart and
+and SHIFT then EXIT goes back. The two take turns through a restart and
 are never linked together: Giac is GPL3, Plus42 is GPL2 only.
+
+The manual for using it on the calculator is [manual.html](manual.html):
+typing, editing, the stack, the catalog, settings, the session.
 
 ## Build
 
@@ -39,8 +42,8 @@ cmake -S . -B build -G Ninja
   the inverses). STO `=`, CHS the line's sign (`x+1` becomes `-(x+1)` and
   back; on an empty line `-ANS`), E `e`. With SHIFT: R↓ π, STO (COMPLEX)
   `i`, 7 (SOLVER) `solve(`, 8 (∫) `int(`, 9 (MATRIX) `[`, × (PROB)
-  `comb(`, 1 (ASSIGN) `:=`. X<>Y types `ANS`, the last answer (`2ANS`, `sin(ANS)`), SHIFT
-  X<>Y (LASTx) the last answer's text itself. RCL
+  `comb(`, 1 (ASSIGN) `:=`, X<>Y (LASTx) `ANS`, the last answer (`2ANS`,
+  `sin(ANS)`; SHIFT Σ+ too). RCL
   and the other SHIFT legends have nothing in Giac and type nothing.
 - SHIFT then +: the catalog, Giac's commands by topic (each shown as an
   example); ENTER types the command's name.
@@ -53,6 +56,10 @@ cmake -S . -B build -G Ninja
 - The status bar shows what answers will be (RAD/DEG/GRD, EXACT or
   DECIMAL, SCI/ENG, CPLX) and, at the right, the keys' mode ([#] these keys,
   [a] [A] ALPHA), SHIFT and the battery.
+- It saves power as the PX does: the slow clock and asleep until a key
+  while nothing happens. After the PX's Sleep Timer without a key (not on
+  a computer's USB), or with the battery empty, it saves the session and
+  the calculator turns off; ON brings you back into the CAS.
 - The session is kept: the settings, the stack and what's stored with `:=`
   come back the next time the CAS starts (saved when it's left, in the
   last 128 KB of its flash; a reflash of either program keeps it).
@@ -64,17 +71,22 @@ cmake -S . -B build -G Ninja
   the end); held, they repeat. Typing goes in at the cursor.
 - ENTER evaluates. R/S evaluates as a decimal (`1/3` gives 0.333...); on
   an empty line, the last answer. BSP deletes the character before the
-  cursor. SHIFT then BSP (CLEAR) clears
-  the line; on an empty line it opens CLEAR's menu: CLST clears the stack,
-  CLV forgets every variable (each asked first, OK CANCEL). R↓ drops the
-  last answer, as a stack's drop.
+  cursor; on an empty line it drops the stack's bottom entry, as the HP
+  48's. SHIFT then BSP (CLEAR) clears
+  the line; on an empty line it opens CLEAR's menu: (tabs CLST CLV BACK) CLST clears the stack,
+  CLV forgets every variable (each asked first, OK CANCEL).
+- The stack is the HP-42S's, X at the bottom (each entry a line and its
+  answer; ANS is X): R↓ rolls it down (X to the top), X<>Y swaps X and Y.
+  Bring an older answer down, then use it with an operator (`ANS*`).
 - SHIFT then ▼ completes the name before the cursor, from the
   variables and functions stored with `:=` and every command Giac has
   (`fac` finds `factor(` and `factorial(`): at once if one fits, else in a
   list over the history, the line still under it. Typing letters narrows
   the list, BSP widens it, ▲ ▼ move, ENTER takes the name, EXIT closes it.
-- ▲ on an empty line brings back the last line, SHIFT then ▲ (again) the
-  ones before it, to change and evaluate again.
+- ▲ on an empty line browses the stack: the picked entry is dithered, ▲ ▼
+  move, ENTER copies its line to change and evaluate again, SHIFT then
+  ENTER its answer, BSP drops it, SHIFT then ▼ shows its answer whole,
+  EXIT goes back.
 - SHIFT then +/- (MODES): CAS Settings, as the HP Prime's, on three pages
   (tabs PAGE1 PAGE2 INFO). Page 1: Angle Measure,
   Number Format (standard, scientific, engineering) and Digits, Integers
@@ -86,8 +98,9 @@ cmake -S . -B build -G Ninja
   next time too (the session).
 - An operator (+ - × ÷ ^ !) first on an empty line works on the last answer:
   the line shows `ANS*` and Giac gets the answer in its place.
-- EXIT clears the line; on an empty line it asks "Quit CAS?" (OK CANCEL) to go back to
-  Plus42. Held during an evaluation, it stops it.
+- EXIT clears the line, then goes back to the first menu. SHIFT then EXIT
+  asks "Quit CAS?" (OK CANCEL) to go back to Plus42. Held during an
+  evaluation, EXIT stops it.
 
 ## From a computer
 

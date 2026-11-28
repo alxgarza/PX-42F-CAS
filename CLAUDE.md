@@ -43,7 +43,15 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
 
 - The firmware's CAS icon (or `!CAS` on its console) saves Plus42's memory as OFF does, leaves
   `CAS_HANDOFF_TO_CAS` in retained RAM (`cas.h`) and restarts; the firmware's `main()` jumps here first thing.
-  Leaving: OK in the quit dialog (EXIT on the empty line), or 10 minutes idle (`IDLE_LEAVE_US`, no question),
+  Power (as the PX's, Nov 2026): `cpuclock_init()` first in `main()`, core 0's loop through
+  `cpuclock_core0_before_sleep()`; waiting (`wait_a_moment()`) on battery is the slow clock and `keyboard_wait_any()`
+  (a key going down, or 1 s), on USB 10 ms polls at full speed (the console), and while a key is held 10 ms polls (the
+  wait only sees keys going down; arrows repeat); a key sets full speed for the work. The Sleep Timer's minutes come
+  from the PX (`CAS_SLEEP_MINUTES`, written by `cas_start()`); when they run out with no key, not on USB, or the battery
+  is empty (checked every 10 s), `leave()` writes `CAS_HANDOFF_OFF`: the PX powers down through its own OFF (splash,
+  alarms, clock chip) and sets `CAS_RESUME`, so ON restarts into the CAS. Unverified on the hardware, the current above all.
+  Leaving: OK in the quit dialog (SHIFT then EXIT, the user's choice: a plain EXIT, pressed to clear the line, never
+  leaves; it clears the line, then goes back to the first menu), or the Sleep Timer (no question: turned off, see Power),
   writes `CAS_HANDOFF_FROM_CAS` and restarts (`leave()`); the firmware takes it as ON from OFF. No power-down of
   its own yet: the firmware's Sleep Timer turns it off after.
 - Core 1: everything (screen, keys, Giac) with a 32 KB stack (`core1_stack`; Giac recurses, 9 KB seen). Core 0:
@@ -74,7 +82,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   where SHIFT is the menu's, only next), EXIT on an empty line back to the first. The first is the printed top
   row (Σ+ `sum(`, 1/x, √x, LOG, LN), with SHIFT what's printed above it (`menu_printed_shift`: ANS on Σ-, the user's choice, y^x x² 10^x
   e^x); then three of things no key has printed (x ( ) ^ i / , [ ] ; := / = ≠ < > !; ≠ is the font's code 12, `NE`, given to Giac as `!=`); then two of commands.
-  STO types `=` (equations need it). R/S evaluates as a decimal (`evalf(...)` around the line; an empty line: `ANS`), in ALPHA too. CHS changes the line's sign (`change_sign()`: `-` in front, or `-(...)` when a top-level + - = < > , would bind looser; the same undone). With Use i a lone `I` is given to Giac as `i` (`giac_text()`: Giac reads `8i` as `8*i`, but `I` is a variable, and ALPHA starts in capitals). X<>Y types `ANS` (one key for the last answer: the user wanted it quick), SHIFT X<>Y (LASTx) the answer's text, SHIFT + the catalog, SHIFT MODES the
+  STO types `=` (equations need it). R/S evaluates as a decimal (`evalf(...)` around the line; an empty line: `ANS`), in ALPHA too. CHS changes the line's sign (`change_sign()`: `-` in front, or `-(...)` when a top-level + - = < > , would bind looser; the same undone). With Use i a lone `I` is given to Giac as `i` (`giac_text()`: Giac reads `8i` as `8*i`, but `I` is a variable, and ALPHA starts in capitals). SHIFT X<>Y (LASTx) types `ANS` (as SHIFT Σ+), SHIFT + the catalog, SHIFT MODES the
   settings form (`settings()`, the HP Prime's CAS Settings in its order, the user's choice: each a Giac context setting
   through `giac_bridge_set_modes()` -- angle_mode, scientific_format (no Fixed in Giac), decimal_digits, integer_format,
   autosimplify (applied with `add_autosimplify()` in the bridge, only when not None: before, nothing was), approx_mode,
@@ -85,14 +93,20 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   a page of them; the session's only), SHIFT ENTER cycles # → a → A (lower case first: Giac's names are; `alpha_key()`, the PX's ALPHA; entering it
   shows the symbols menu, `menu_before_alpha` comes back after; SHIFT then the top row types its tabs). CHS is N in
   ALPHA (only out of it the sign). Keys printed with something Giac hasn't type nothing.
-- A stack, as the user asked: R↓ drops the last entry (`drop()`), SHIFT R↓ is π (printed there); BSP only edits the line; SHIFT BSP (CLEAR) empties it, and on an empty line opens `clear_menu` (CLST the stack, CLV `rm_all_vars()`: after `x:=5`, solve can't solve for x; each a dialog first); + - × ÷ ^ ! first on an empty line type
+- A stack, as the user asked (the HP-42S's, X at the bottom = the history's last entry = ANS): R↓ rolls it down (X to the
+  top), X<>Y swaps X and Y, BSP on an empty line drops X (`drop()`, as the HP 48), SHIFT R↓ is π (printed there);
+  with text, BSP edits the line; SHIFT BSP (CLEAR) empties it, and on an empty line opens `clear_menu` (tabs CLST CLV BACK; CLST the stack, CLV `rm_all_vars()`: after `x:=5`, solve can't solve for x; each a dialog first); + - × ÷ ^ ! first on an empty line type
   `ANS` and the operator, and `giac_text()` puts the last answer there in parentheses when it's evaluated (a recalled line uses the answer before it then). The quit dialog says "Quit CAS?".
 - Decimals get their 0 back (`leading_zeros()` on each answer: Giac prints `.333333333`), as the user asked.
 - The line has a cursor (`cursor`, the user's design, Nov 2026): `type()` inserts there, `delete_before()` is BSP,
   `clear_line()` empties it; ▲ ▼ move it, wrapping end to end (the user wanted the wrap: the way to the ends); held
   arrows repeat (`next_key()`: 0.4 s then every 80 ms, only when what they did set `repeat_arrow`; `swallow_key()`
   where a key must be let go first); `draw()` scrolls the line to keep the cursor's cell on screen and underlines it.
-  ▲ on an empty line brings back the last line, SHIFT ▲ each one before (`recall`); there's no "newer".
+  ▲ on an empty line browses the stack (`browse_stack()`, the user's design): the picked entry dithered over its
+  white, solid at its edges (`dither()`, through `display_fb.h`, after it's drawn: glyphs paint their whole cell),
+  the history scrolled to show it (`browse_skip()`); ▲ ▼ stop at the ends; ENTER copies its line, SHIFT ENTER its
+  answer (what LASTx did), BSP drops it, SHIFT ▼ `ui_view_leave()` of its answer; the line shows "Stack n of N", the
+  tab row a hint. It replaced recalling earlier lines with ▲ / SHIFT ▲: the stack is those lines, with answers.
 - Completion (`complete.c`, `tests/test_complete.c`): SHIFT then ▼ completes the name before the cursor
   (`name_at_cursor()`), case not counted, from the `:=` names seen this session (`complete_note_line()`; Giac's `VARS()`
   lists nothing in this build) then Giac's own sorted command table (`giac_bridge_name()`, `builtin_lexer_functions`,
