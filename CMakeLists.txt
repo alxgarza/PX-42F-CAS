@@ -77,6 +77,10 @@ add_executable(PX-42F-CAS
         giac_glue/platform_stubs.c
         complete.c
         session.c
+        graph/graph.c
+        graph/expr.c
+        graph/calc.c
+        ${PX_DIR}/px_draw.c
         ${PX_DIR}/battery.c
         ${PX_DIR}/icons.c
         console.c
@@ -91,7 +95,7 @@ add_executable(PX-42F-CAS
 )
 # Its own tusb_config.h (the console alone) before the PX's in its repo root.
 target_include_directories(PX-42F-CAS BEFORE PRIVATE ${CMAKE_CURRENT_LIST_DIR})
-target_include_directories(PX-42F-CAS PRIVATE ${PX_DIR} ${PX_DIR}/fonts ${GIAC_INCLUDES})
+target_include_directories(PX-42F-CAS PRIVATE ${CMAKE_CURRENT_LIST_DIR}/graph ${PX_DIR} ${PX_DIR}/fonts ${GIAC_INCLUDES})
 target_compile_definitions(PX-42F-CAS PRIVATE PX_CAS_PROGRAM=1 PICO_MALLOC_PANIC=0)
 set_source_files_properties(giac_glue/giac_bridge.cpp giac_glue/khicas_stubs.cc PROPERTIES
         COMPILE_DEFINITIONS "${GIAC_DEFS}" COMPILE_OPTIONS "-fno-exceptions;-fno-threadsafe-statics")

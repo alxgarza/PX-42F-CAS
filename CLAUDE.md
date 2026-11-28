@@ -77,6 +77,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
 
 - Screen: history from the bottom up (input left, answer right, as math or wrapped text), a rule, the line (its
   mode mark first: `#>`, `A>`, `a>`, `^` when SHIFT), the top row's tabs drawn as the PX's (`draw_tabs()`).
+- F6 is BACK on every screen of the CAS's (`cas_ui.leave`, the graph's tabs too), never EXIT: the user's choice.
 - Keys, by the user's choices (Nov 2026): what's printed on the keys where Giac has it (`key_text()`). The top row
   is one cycle of menus (`menus[]`), each ending in MORE on the XEQ key: next, SHIFT then MORE back (in ALPHA,
   where SHIFT is the menu's, only next), EXIT on an empty line back to the first. The first is the printed top
@@ -87,7 +88,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   through `giac_bridge_set_modes()` -- angle_mode, scientific_format (no Fixed in Giac), decimal_digits, integer_format,
   autosimplify (applied with `add_autosimplify()` in the bridge, only when not None: before, nothing was), approx_mode,
   complex_variables (Complex), withsqrt, complex_mode (Use i), all_trig_sol (Principal), increasing_power, eval_level,
-  prog_eval_level_val, MAX_RECURSION_LEVEL, epsilon, proba_epsilon, NEWTON_DEFAULT_ITERATION; Math Display; three pages
+  prog_eval_level_val, MAX_RECURSION_LEVEL, epsilon, proba_epsilon, NEWTON_DEFAULT_ITERATION; Math Display, Axis Numbers (`graph_axis_mini`, kept in the session as `axis_mini`); three pages
   on tabs PAGE1 PAGE2 INFO, F1-F3 -- `ui_form()` shows at most 16 rows, `FORM_MAX`, so one long form lost its last
   rows; the words are in ui.c's tab list and the guidelines; INFO's rows read the build and credits, its Credits row
   a page of them; the session's only), SHIFT ENTER cycles # → a → A (lower case first: Giac's names are; `alpha_key()`, the PX's ALPHA; entering it
@@ -114,7 +115,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   names skipped -- those are functions of their own, nothing marks them, so `french[]` in the bridge lists 81 by hand
   from `static_lexer.h`: check it after a Giac update); one at once, several in the picker (`complete_name()`, 300 at most): drawn over the history by `draw()` while
   `pick.on`, the line under it; letters (every lettered key, `alpha_key()`, whatever the mode) narrow it, BSP widens
-  it, ENTER takes, EXIT keeps what's typed. No tabs while it's up, a hint line instead ("Use ENTER ↑↓ ← EXIT", the user's words): the top row types a-f
+  it, ENTER takes, EXIT keeps what's typed. No tabs while it's up, a hint line instead ("ENTER:select ↑↓:move ←:backspace EXIT:cancel", the user's words: 41
+  characters, its parts 1 px apart where spaces wouldn't fit): the top row types a-f
   there (a USE tab on F1 typed "a", the user found). Before the cursor, plain ▼ completed only right after a letter (after taking `sign(` and ← its `(`, it went to the history).
 - The status bar (`draw_status()`, 12 px, as the PX's): angle, EXACT/DECIMAL, SCI/ENG, CPLX at the left; the keys' mode
   [#] [a] [A] (moved there from before the line, the user's choice), SHIFT's ↵ and the battery (`battery.c`,
@@ -128,6 +130,16 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   in `leave()` (no wear levelling), through `flash_safe_execute()` (core 0 is `flash_safe_execute_core_init()`'s
   victim); the oldest stack entries left out if a slot (or the RAM to pack it) is short. A crash loses what changed
   since the last leave. Unverified on the hardware.
+- Graphs (`graph/`, Nov 2026): PX-Graph's (`../PX-Graph`, the user's, moved under GPL3 here by their choice) `expr.c`,
+  `calc.c` and their tests unchanged, and `graph.c`, its graph screen taken from its `app.c` by script (keep it close,
+  so fixes come over) with: `feval()` (expr.c when `graph_expr_text()` reads Giac's print -- Giac's log is ln, expr.c's
+  log10; a number's e exponent is E -- else Giac a point at a time, `giac_bridge_fn_set()/_at()`; grads always Giac), no
+  file, STO putting the traced point, area or slope on the stack and going back, y fitted on opening. It draws through
+  `px->*`: cas_main.c's stand-in `px_api_t` (`cas_px`: the display, `px_draw.c` from PX_DIR for lines and circles,
+  `api_key()` the app API's press/release events from `keyboard_held()`). PLOT is SHIFT R/S (the line, evaluated
+  first, or X; a list's items each a curve, 4 at most); in the stack browser + marks entries and SHIFT R/S graphs the
+  marked ones; `plot(f[, x=a..b])` typed on the keys is graphed (`plot_command()`; on the console it's Giac's).
+  Unverified on the hardware: Giac's speed a point, the screen through the stand-in.
 - π: typed and shown as the font's code 7, given to Giac as `pi` with `*` where it touches a name, number, π or
   parenthesis (`giac_text()`). Font codes are the HP-42S's: 0 ÷, 1 ×, 2 √, 3 ∫, 5 Σ, 7 π, 94 `^` shown as ↑.
   (A √x tab once used 3 and showed ∫.)

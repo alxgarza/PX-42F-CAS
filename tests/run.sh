@@ -22,3 +22,15 @@ build/tests/test_console
 cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session
 build/tests/test_session
+# The graphs: PX-Graph's own tests of its evaluator and analysis, and
+# Giac's text read by them.
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I graph tests/test_expr.c graph/expr.c -o build/tests/test_expr -lm
+build/tests/test_expr
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I graph tests/test_calc.c graph/calc.c graph/expr.c -o build/tests/test_calc -lm
+build/tests/test_calc
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I graph -I "$PX_DIR" tests/test_graph_text.c graph/graph.c graph/expr.c graph/calc.c \
+    -o build/tests/test_graph_text -lm
+build/tests/test_graph_text

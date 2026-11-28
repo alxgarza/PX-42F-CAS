@@ -36,6 +36,7 @@ int main(void) {
     s.modes.epsilon = 1e-12;
     s.modes.probability = 1e-15;
     s.math_display = false;
+    s.axis_mini = true;
     s.def_count = 2;
     s.defs[0] = text("a:=5");
     s.defs[1] = text("f(x):=x^2+1");
@@ -54,6 +55,7 @@ int main(void) {
     check(r.modes.angle == 1 && r.modes.exact == 1 && r.modes.digits == 12 && r.modes.newton == 40, "the ints");
     check(r.modes.epsilon == 1e-12 && r.modes.probability == 1e-15, "the doubles exactly");
     check(!r.math_display, "math display");
+    check(r.axis_mini, "the axis numbers' font");
     check(r.def_count == 2 && same(r.defs[0], "a:=5") && same(r.defs[1], "f(x):=x^2+1"), "definitions");
     check(r.history_count == 3 && same(r.in[1], "2\x07") && same(r.out[1], "2*pi"), "the stack");
     check(same(r.in[2], "x\n") && same(r.out[2], ""), "a newline, an empty answer");

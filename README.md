@@ -63,6 +63,11 @@ cmake -S . -B build -G Ninja
 - The session is kept: the settings, the stack and what's stored with `:=`
   come back the next time the CAS starts (saved when it's left, in the
   last 128 KB of its flash; a reflash of either program keeps it).
+- Graphs: SHIFT then R/S (PLOT) graphs the line (or X, or a list's
+  items), `plot(f, x=a..b)` too, and in the stack browser `+` marks entries
+  to graph together (four at most). The graph screen is PX-Graph's:
+  trace, zoom, pan, roots, minimums, maximums, crossings, integrals and
+  slopes; STO puts the value found on the stack.
 - Answers are shown as math: fractions stacked, powers raised, roots,
   |x|, matrices in brackets. One that can't be (an error, a program) or is
   too big for the screen is shown as text.

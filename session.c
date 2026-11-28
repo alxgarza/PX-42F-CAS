@@ -100,6 +100,7 @@ static size_t payload(const session_t *s, int first, uint8_t *buf, size_t size) 
     snprintf(v, sizeof(v), "%.17g", s->modes.probability);
     setting(&o, "probability", v);
     setting(&o, "math", s->math_display ? "1" : "0");
+    setting(&o, "axis_mini", s->axis_mini ? "1" : "0");
     for (int i = 0; i < s->def_count; i++)
         record(&o, 'D', s->defs[i].text, (size_t) s->defs[i].len);
     for (int i = first; i < s->history_count; i++) {
@@ -163,6 +164,8 @@ bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaul
                         s->modes.probability = atof(value);
                     if (strcmp(name, "math") == 0)
                         s->math_display = atoi(value) != 0;
+                    if (strcmp(name, "axis_mini") == 0)
+                        s->axis_mini = atoi(value) != 0;
                 }
             }
         } else if (tag == 'D' && s->def_count < SESSION_DEFS_MAX)

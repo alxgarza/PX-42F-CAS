@@ -54,12 +54,14 @@
 #include "font_6x8.h"
 #include "font_8x12.h"
 #include "giac_bridge.h"
+#include "graph.h"
 #include "icons.h"
 #include "keyboard.h"
 #include "keymap.h"
 #include "session.h"
 #include "tusb.h"
 #include "mathview.h"
+#include "px_draw.h"
 #include "settings.h"
 
 /* ===================== leaving ===================== */
@@ -91,6 +93,7 @@ static uint32_t sleep_minutes = 10;
 
 typedef struct {
     char *in, *out;
+    bool marked; /* picked in the stack browser, to graph with the others marked */
 } entry_t;
 
 static entry_t history[HISTORY_MAX];
@@ -113,6 +116,7 @@ static void history_add(const char *in, const char *out) {
     }
     history[history_count].in = copy(in);
     history[history_count].out = copy(out);
+    history[history_count].marked = false;
     history_count++;
 }
 
@@ -208,6 +212,8 @@ static void draw_history(int skip) {
             }
             display_draw_string(&font_8x12, buf, 0, (uint8_t) (bottom - LINE_H + 2), 0x00);
         }
+        if (history[e].marked) /* a square at the entry's top right: marked for a graph */
+            display_fill_rect(DISPLAY_WIDTH - 6, (uint8_t) (bottom + 4), DISPLAY_WIDTH - 2, (uint8_t) (bottom + 8), true);
         if (browse.on && e == browse.sel)
             dither(bottom + 1, entry_bottom);
         if (cut)
@@ -423,7 +429,7 @@ static void port_fill(int x, int y, int w, int h, int black) {
 
 /* The large font isn't linked: the lists use the small one alone. */
 static const display_font_t *port_font(int font) {
-    return font == PX_FONT_MINI ? &font_6x8 : &font_8x12;
+    return font == PX_FONT_MINI || font == PX_FONT_CHOSEN_MINI ? &font_6x8 : &font_8x12;
 }
 
 static int port_text(int x, int y, const char *s, int font, int inverse) {
@@ -466,9 +472,11 @@ static int port_shifted(void) {
     return shift;
 }
 
+/* F6 is BACK on every screen of the CAS's, as on the PX's settings (the
+ * user's choice): the catalog's lists, the views, the forms. */
 static const ui_port_t cas_ui = {port_fill, port_text, port_text_width, display_flush,
                                  port_key,  port_shifted, NULL,          NULL,
-                                 NULL};
+                                 "BACK"};
 
 /* ===================== the command line ===================== */
 
@@ -699,10 +707,15 @@ static void draw(const char *status) {
     if (pick.on || browse.on) {
         /* No tabs: the top row types letters while the list is up (a USE
          * tab on F1 typed an "a"); what the keys do instead. */
-        const char *hint = pick.on ? "Use ENTER  \x5e\x0e  \x10  EXIT"
-                                   : "ENTER:edit \rENTER:answer \x10:drop \r\x0e:view";
+        /* The picker's in the user's words, 41 characters: its parts 1 px
+         * apart past the font's own gap, where spaces wouldn't fit. */
+        static const char *const pick_hint[] = {"ENTER:select", "\x5e\x0e:move", "\x10:backspace", "EXIT:cancel"};
+        static const char *const browse_hint[] = {"ENTER:edit", "\rENTER:answer", "\x10:drop", "+:mark"};
+        const char *const *hint = pick.on ? pick_hint : browse_hint;
         display_fill_rect(0, TABS_Y, DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1, true);
-        display_draw_string(&font_6x8, hint, 2, TABS_Y + 2, 0xFF);
+        int x = 0;
+        for (int i = 0; i < 4; i++)
+            x = display_draw_string(&font_6x8, hint[i], (uint8_t) x, TABS_Y + 2, 0xFF) + (pick.on ? 1 : 6);
     } else {
         const soft_t *soft = top_row();
         const char *tabs[6];
@@ -800,7 +813,11 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     console_answer(in, answer, console, ms, used, peak);
 }
 
+static bool plot_command(const char *in);
+
 static void evaluate(const char *in, bool decimal) {
+    if (!decimal && plot_command(in))
+        return;
     evaluate_from(in, decimal, false);
 }
 
@@ -976,6 +993,9 @@ static bool complete_name(void) {
  * evaluate again, SHIFT then ENTER its answer, BSP drops it, SHIFT then ▼
  * shows its answer whole, EXIT goes back. False when the idle timeout
  * said to leave. */
+static bool plot_entries(int sel);
+static bool plot_line(void);
+
 static bool browse_stack(void) {
     if (history_count == 0)
         return true;
@@ -983,7 +1003,7 @@ static bool browse_stack(void) {
     browse.sel = history_count - 1;
     while (browse.on) {
         char where[24];
-        snprintf(where, sizeof(where), "Stack %d of %d", history_count - browse.sel, history_count);
+        snprintf(where, sizeof(where), "%d/%d \r\x0e:view \rR/S:plot", history_count - browse.sel, history_count);
         draw(where);
         uint8_t row, col;
         if (!wait_key(&row, &col)) {
@@ -1017,6 +1037,11 @@ static bool browse_stack(void) {
             if (browse.sel >= history_count)
                 browse.sel = history_count - 1;
             browse.on = history_count > 0;
+        } else if (code == HPK_ADD) /* marked for a graph with the others marked, or not */
+            history[browse.sel].marked = !history[browse.sel].marked;
+        else if (code == HPK_RUN && was_shift) { /* PLOT: the marked ones, or this one */
+            browse.on = false;
+            return plot_entries(browse.sel);
         } else if (code == HPK_EXIT)
             browse.on = false;
     }
@@ -1071,7 +1096,8 @@ static bool settings(void) {
     static int page, selected[PAGES];
     giac_modes_t m;
     giac_bridge_get_modes(&m);
-    int math = math_display;
+    int math = math_display, axis = graph_axis_mini;
+    static const char *const axis_fonts[] = {"Small", "Mini"};
     int eps = nearest(m.epsilon, epsilon_values, 5), prob = nearest(m.probability, probability_values, 4);
     px_ui_field_t everyday[] = {
             {"Angle Measure", PX_UI_CHOICE, 0, &m.angle, angles, 3, NULL, 0, 0, 0, NULL},
@@ -1094,6 +1120,7 @@ static bool settings(void) {
             {"Probability", PX_UI_CHOICE, 0, &prob, probabilities, 4, NULL, 0, 0, 0, NULL},
             {"Newton", PX_UI_NUMBER, 0, &m.newton, NULL, 0, NULL, 1, 200, 0, NULL},
             {"Math Display", PX_UI_TOGGLE, 0, &math, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Axis Numbers", PX_UI_CHOICE, 0, &axis, axis_fonts, 2, NULL, 0, 0, 0, NULL},
     };
     /* Info: rows to read; ENTER on Credits shows them all. */
     px_ui_field_t info[] = {
@@ -1106,9 +1133,8 @@ static bool settings(void) {
     struct {
         px_ui_field_t *fields;
         int count;
-    } pages[PAGES] = {{everyday, 11}, {limits, 7}, {info, 5}};
-    ui_port_t port = cas_ui; /* a settings screen: F6 is BACK, as the PX's settings' */
-    port.leave = "BACK";
+    } pages[PAGES] = {{everyday, 11}, {limits, 8}, {info, 5}};
+    ui_port_t port = cas_ui;
     int r;
     while (true) {
         px_ui_form_t form = {"CAS Settings", pages[page].fields, pages[page].count, {"PAGE1", "PAGE2", "INFO"},
@@ -1120,6 +1146,7 @@ static bool settings(void) {
         m.probability = probability_values[prob];
         giac_bridge_set_modes(&m);
         math_display = math != 0;
+        graph_axis_mini = axis != 0;
         if (r >= 0 && r < PAGES)
             page = r;
         else if (r == PX_UI_ENTER && page == 2 && form.selected == 4)
@@ -1139,6 +1166,8 @@ static bool on_key(uint8_t row, uint8_t col) {
         shift = !was_shift;
         return true;
     }
+    if (code == HPK_RUN && was_shift) /* PLOT (PRGM on the key): the line, or X */
+        return plot_line();
     if (code == HPK_RUN && !was_shift) { /* R/S: as a decimal (in ALPHA too, where it was "?") */
         if (line_len > 0 || history_count > 0) /* an empty line: the last answer */
             evaluate(line_len > 0 ? line : "ANS", true);
@@ -1299,6 +1328,226 @@ static bool console_poll(void) {
     return false;
 }
 
+/* ===================== graphs ===================== */
+
+/* The app API's table, for the graph screen (graph.c, from PX-Graph): what
+ * it draws and reads keys with, on the CAS's display and keyboard. */
+static px_canvas_t screen(void) {
+    return (px_canvas_t) {(uint8_t *) display_fb, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_STRIDE};
+}
+
+static void api_clear(void) {
+    display_clear();
+}
+
+static void api_pixel(int x, int y, int black) {
+    if (x >= 0 && x < DISPLAY_WIDTH && y >= 0 && y < DISPLAY_HEIGHT)
+        display_set_pixel((uint8_t) x, (uint8_t) y, black != 0);
+}
+
+static void api_line(int x0, int y0, int x1, int y1, int black) {
+    px_canvas_t c = screen();
+    px_draw_line(&c, x0, y0, x1, y1, 1, black);
+}
+
+static void api_box(int x, int y, int w, int h, int t, int black) {
+    px_canvas_t c = screen();
+    px_draw_box(&c, x, y, w, h, t, black);
+}
+
+static void api_ellipse(int x, int y, int rx, int ry, int t, int black) {
+    px_canvas_t c = screen();
+    px_draw_ellipse(&c, x, y, rx, ry, t, black);
+}
+
+static void api_thick_line(int x0, int y0, int x1, int y1, int t, int black) {
+    px_canvas_t c = screen();
+    px_draw_line(&c, x0, y0, x1, y1, t, black);
+}
+
+static int api_font_height(int font) {
+    return port_font(font)->height;
+}
+
+static uint32_t api_millis(void) {
+    return (uint32_t) (time_us_64() / 1000);
+}
+
+/* Keys as the app API gives them: each going down and coming up, one a
+ * call, as places; PX_KEY_NONE when wait_ms runs out (-1: no end),
+ * PX_KEY_QUIT when it's time to turn off. */
+static uint64_t api_keys_down;
+
+static int api_key(int wait_ms) {
+    uint64_t until = wait_ms < 0 ? UINT64_MAX : time_us_64() + (uint64_t) wait_ms * 1000;
+    while (true) {
+        uint64_t now = keyboard_held(), changed = now ^ api_keys_down;
+        if (changed != 0) {
+            int bit = __builtin_ctzll(changed), row = bit / KB_COLS, col = bit % KB_COLS;
+            api_keys_down ^= 1ull << bit;
+            cpuclock_set_fast(true);
+            last_key = time_us_64();
+            int place = row == 7 ? PX_KEY(col, 5) : PX_KEY(row, col);
+            return now & (1ull << bit) ? place : place | PX_KEY_RELEASED;
+        }
+        if (time_us_64() >= until)
+            return PX_KEY_NONE;
+        if (time_to_turn_off())
+            return PX_KEY_QUIT;
+        if (on_usb() || now != 0 || wait_ms >= 0) /* a key down: its release; a short wait: its end */
+            sleep_ms(10);
+        else {
+            cpuclock_set_fast(false);
+            keyboard_wait_any(make_timeout_time_ms(1000));
+        }
+    }
+}
+
+static const px_api_t cas_px = {
+        .show = display_flush,
+        .clear = api_clear,
+        .pixel = api_pixel,
+        .fill = port_fill,
+        .line = api_line,
+        .text = port_text,
+        .text_width = port_text_width,
+        .font_height = api_font_height,
+        .key = api_key,
+        .millis = api_millis,
+        .box = api_box,
+        .ellipse = api_ellipse,
+        .thick_line = api_thick_line,
+};
+const px_api_t *px = &cas_px;
+
+static bool graph_giac_set(int i, const char *text) {
+    return giac_bridge_fn_set(i, text);
+}
+
+static double graph_giac_at(int i, double x) {
+    return giac_bridge_fn_at(i, x);
+}
+
+/* The curves graphed: a list's items ([sin(x),cos(x)]) each one, as many
+ * as GRAPH_MAX; what STO brought back goes on the stack. False when it's
+ * time to turn off. */
+static bool plot(const char *const *answers, int n) {
+    static char texts[GRAPH_MAX][ANSWER_MAX / 4];
+    const char *fn[GRAPH_MAX];
+    int count = 0;
+    for (int k = 0; k < n && count < GRAPH_MAX; k++) {
+        const char *a = answers[k];
+        if (strncmp(a, "list[", 5) == 0)
+            a += 4;
+        if (a[0] != '[') {
+            snprintf(texts[count], sizeof(texts[0]), "%s", a);
+            fn[count] = texts[count];
+            count++;
+            continue;
+        }
+        /* [f,g,...]: split at its top-level commas */
+        const char *p = a + 1;
+        while (*p != 0 && *p != ']' && count < GRAPH_MAX) {
+            int depth = 0, len = 0;
+            while (p[len] != 0 && !(depth == 0 && (p[len] == ',' || p[len] == ']'))) {
+                depth += p[len] == '(' || p[len] == '[' ? 1 : p[len] == ')' || p[len] == ']' ? -1 : 0;
+                len++;
+            }
+            snprintf(texts[count], sizeof(texts[0]), "%.*s", len, p);
+            fn[count] = texts[count];
+            count++;
+            p += len + (p[len] == ',');
+        }
+    }
+    if (count == 0)
+        return true;
+    giac_modes_t m;
+    giac_bridge_get_modes(&m);
+    static char push[64], label[48];
+    graph_t g = {{fn[0], fn[1], fn[2], fn[3]}, count, m.angle == 1, m.angle == 2, graph_giac_set, graph_giac_at,
+                 push, label, sizeof(push), sizeof(label)};
+    api_keys_down = keyboard_held(); /* the key that asked isn't a press for the graph */
+    int r = graph_run(&g);
+    swallow_key();
+    if (push[0] != 0)
+        history_add(label, push);
+    if (r == PX_KEY_QUIT) {
+        turn_off = true;
+        return false;
+    }
+    return true;
+}
+
+/* SHIFT then R/S (PLOT): the line, evaluated first (it goes on the stack),
+ * or on an empty line X. */
+static bool plot_line(void) {
+    if (line_len > 0) {
+        evaluate(line, false);
+        clear_line();
+    }
+    if (history_count == 0 || history[history_count - 1].out == NULL)
+        return true;
+    const char *x = history[history_count - 1].out;
+    return plot(&x, 1);
+}
+
+/* From the stack browser: the marked entries, or the one picked. */
+static bool plot_entries(int sel) {
+    const char *answers[GRAPH_MAX];
+    int n = 0;
+    for (int i = 0; i < history_count && n < GRAPH_MAX; i++)
+        if (history[i].marked && history[i].out != NULL)
+            answers[n++] = history[i].out;
+    if (n == 0 && history[sel].out != NULL)
+        answers[n++] = history[sel].out;
+    for (int i = 0; i < history_count; i++)
+        history[i].marked = false;
+    return plot(answers, n);
+}
+
+/* plot(f), plot([f,g]), plot(f, x=a..b) typed: graphed here (Giac's own
+ * plot makes a picture object nothing here can show). The window's x from
+ * x=a..b. True if it was one. */
+static bool plot_command(const char *in) {
+    while (*in == ' ')
+        in++;
+    const char *open = strncmp(in, "plot(", 5) == 0 ? in + 5 : strncmp(in, "plotfunc(", 9) == 0 ? in + 9 : NULL;
+    if (open == NULL)
+        return false;
+    /* the arguments: the first, and an x=a..b */
+    char first[LINE_MAX + 1], range[LINE_MAX + 1] = "";
+    int depth = 0, len = 0;
+    while (open[len] != 0 && !(depth == 0 && (open[len] == ',' || open[len] == ')'))) {
+        depth += open[len] == '(' || open[len] == '[' ? 1 : open[len] == ')' || open[len] == ']' ? -1 : 0;
+        len++;
+    }
+    snprintf(first, sizeof(first), "%.*s", len, open);
+    if (open[len] == ',') {
+        const char *r = open + len + 1, *end = strrchr(r, ')');
+        snprintf(range, sizeof(range), "%.*s", end != NULL ? (int) (end - r) : (int) strlen(r), r);
+    }
+    static char text[LINE_MAX * 4 + 1];
+    giac_text(first, text, sizeof(text));
+    giac_bridge_eval(text, answer, sizeof(answer));
+    const char *eq = strstr(range, "="), *dots = strstr(range, "..");
+    if (eq != NULL && dots != NULL && dots > eq) {
+        char a[64], b[64], out[64];
+        snprintf(a, sizeof(a), "evalf(%.*s)", (int) (dots - eq - 1), eq + 1);
+        snprintf(b, sizeof(b), "evalf(%s)", dots + 2);
+        giac_bridge_eval(a, out, sizeof(out));
+        double lo = atof(out);
+        giac_bridge_eval(b, out, sizeof(out));
+        double hi = atof(out);
+        if (lo < hi)
+            graph_set_x(lo, hi);
+    }
+    const char *x = answer;
+    swallow_key();
+    if (!plot(&x, 1))
+        leave(); /* the Sleep Timer ran out in the graph */
+    return true;
+}
+
 /* ===================== the session ===================== */
 
 /* Two slots at the CAS's flash's end (flash_layout.h), written in turn: a
@@ -1330,6 +1579,7 @@ static void session_save(void) {
     s.seq = session_seq + 1;
     giac_bridge_get_modes(&s.modes);
     s.math_display = math_display;
+    s.axis_mini = graph_axis_mini;
     for (int i = 0; i < def_count; i++)
         s.defs[s.def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
     for (int i = 0; i < history_count; i++)
@@ -1379,6 +1629,7 @@ static void session_load(void) {
     session_seq = s->seq;
     giac_bridge_set_modes(&s->modes);
     math_display = s->math_display;
+    graph_axis_mini = s->axis_mini;
     for (int i = 0; i < s->def_count; i++) { /* stored again, in order */
         char *text = text_copy(s->defs[i]);
         if (text == NULL)

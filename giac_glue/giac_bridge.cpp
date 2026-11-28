@@ -2,6 +2,7 @@
 #include "giac_bridge.h"
 
 #include <malloc.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
@@ -160,6 +161,30 @@ int giac_bridge_name_count(void) {
 
 const char *giac_bridge_name(int i) {
     return giac::builtin_lexer_functions[names[i]].s;
+}
+
+static giac::gen curves[4];
+
+bool giac_bridge_fn_set(int i, const char *text) {
+    if (i < 0 || i >= 4)
+        return false;
+    giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
+    curves[i] = giac::gen(std::string(text), ctx);
+    return !giac::is_undef(curves[i]);
+}
+
+double giac_bridge_fn_at(int i, double x) {
+    if (i < 0 || i >= 4)
+        return NAN;
+    static giac::gen var;
+    if (var.type != giac::_IDNT)
+        var = giac::gen(std::string("x"), ctx);
+    giac::gen y = giac::evalf_double(giac::subst(curves[i], var, giac::gen(x), false, ctx), 1, ctx);
+    if (y.type == giac::_DOUBLE_)
+        return y._DOUBLE_val;
+    if (y.type == giac::_INT_)
+        return (double) y.val;
+    return NAN;
 }
 
 void giac_bridge_heap(uint32_t *in_use, uint32_t *peak) {

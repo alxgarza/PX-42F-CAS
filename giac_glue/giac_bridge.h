@@ -46,6 +46,12 @@ void giac_bridge_set_modes(const giac_modes_t *m);
 int giac_bridge_name_count(void);
 const char *giac_bridge_name(int i);
 
+/* Curves for a graph, when the graph's own evaluator can't read them:
+ * curve i (0-3) from Giac's text of a function of x (false: it isn't
+ * one), and its value at x (NAN where it has none, or isn't real). */
+bool giac_bridge_fn_set(int i, const char *text);
+double giac_bridge_fn_at(int i, double x);
+
 /* The heap: in use now, and the most it has been, in bytes. */
 void giac_bridge_heap(uint32_t *in_use, uint32_t *peak);
 

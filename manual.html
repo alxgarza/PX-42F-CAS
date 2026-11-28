@@ -71,6 +71,7 @@
   <li><a href="#catalog">The catalog</a></li>
   <li><a href="#settings">CAS Settings</a></li>
   <li><a href="#session">What's kept between sessions</a></li>
+  <li><a href="#graphs">Graphs</a></li>
   <li><a href="#console">Using the CAS from a computer</a></li>
   <li><a href="#keys">Every key at a glance</a></li>
 </ol>
@@ -169,6 +170,7 @@
   <tr><td><kbd>ENTER</kbd></td><td>takes the name</td></tr>
   <tr><td><kbd>EXIT</kbd></td><td>closes the list, keeping what you typed</td></tr>
 </table>
+<p>The bottom row reminds you: <em>ENTER:select ↑↓:move ←:backspace EXIT:cancel</em>.</p>
 <p>The names come from what you've stored with <code>:=</code> (first) and from every command Giac knows. Upper and lower case don't matter: <code>fac</code> and <code>FAC</code> both find <code>factor</code> and <code>factorial</code>. Giac's French names (<code>factoriser</code>, <code>resoudre</code>...) still work when typed, but aren't offered.</p>
 
 <h2 id="evaluate">8. Evaluating</h2>
@@ -192,7 +194,7 @@
 <p>To use an older answer, bring it down to X with <kbd>X&lt;&gt;Y</kbd> or <kbd>R↓</kbd>, then use it with an operator: <kbd>×</kbd> <kbd>2</kbd> <kbd>ENTER</kbd> gives <code>ANS*2</code>.</p>
 
 <h2 id="browse">10. Browsing the stack</h2>
-<p><kbd>▲</kbd> on an empty line lets you pick any entry. The picked one is marked with a light dot pattern and lines at its edges; the line shows where you are (<em>Stack 2 of 5</em>), and the bottom row what the keys do.</p>
+<p><kbd>▲</kbd> on an empty line lets you pick any entry. The picked one is marked with a light dot pattern and lines at its edges; the line shows where you are (<em>2/5</em>) and the bottom rows what the keys do.</p>
 <div class="screen">
   <div class="bar">RAD EXACT                  [#] ▮▮▮</div>
   <div>factor(x^2-1)</div>
@@ -201,8 +203,8 @@
   <div class="sel right">5</div>
   <div>1/2+1/3</div>
   <div class="right">5/6</div>
-  <div class="rule">&gt; Stack 2 of 3</div>
-  <div class="bar">ENTER:edit ↵ENTER:answer ←:drop ↵▼:view</div>
+  <div class="rule">&gt; 2/3 ↵▼:view ↵R/S:plot</div>
+  <div class="bar">ENTER:edit ↵ENTER:answer ←:drop +:mark</div>
 </div>
 <table>
   <tr><th>Keys</th><th>Do</th></tr>
@@ -211,6 +213,8 @@
   <tr><td><kbd>SHIFT</kbd> <kbd>ENTER</kbd></td><td>Copies its answer instead.</td></tr>
   <tr><td><kbd>←</kbd></td><td>Drops the picked entry.</td></tr>
   <tr><td><kbd>SHIFT</kbd> <kbd>▼</kbd></td><td>Shows its answer whole, a page at a time: for answers too long for the stack.</td></tr>
+  <tr><td><kbd>+</kbd></td><td>Marks it (a square at its right), or unmarks it, to graph with the others marked.</td></tr>
+  <tr><td><kbd>SHIFT</kbd> <kbd>R/S</kbd></td><td>Graphs the marked entries, or this one (<a href="#graphs">Graphs</a>).</td></tr>
   <tr><td><kbd>EXIT</kbd></td><td>Back to the line.</td></tr>
 </table>
 
@@ -226,7 +230,7 @@
 <table>
   <tr><th>Page</th><th>Settings</th></tr>
   <tr><td>PAGE1</td><td>Angle Measure (radians, degrees, grads) · Number Format (standard, scientific, engineering) · Digits · Integers (decimal, hex, octal, binary) · Simplify (none, minimum, maximum) · Exact · Complex · Use √ · Use i · Principal · Increasing</td></tr>
-  <tr><td>PAGE2</td><td>Recursive Evaluation · Recursive Replacement · Recursive Function · Epsilon · Probability · Newton · Math Display (answers as mathematics, or as plain text)</td></tr>
+  <tr><td>PAGE2</td><td>Recursive Evaluation · Recursive Replacement · Recursive Function · Epsilon · Probability · Newton · Math Display (answers as mathematics, or as plain text) · Axis Numbers (the graphs' numbers small or mini)</td></tr>
   <tr><td>INFO</td><td>The program, its build date, Giac's version and licence; <strong>Credits</strong> (<kbd>ENTER</kbd>) shows them all.</td></tr>
 </table>
 
@@ -240,7 +244,30 @@
 <p>The session is kept in the CAS's own part of the flash, in two copies written in turn, so a power cut while saving keeps the one before. Updating the CAS or the PX-42F firmware doesn't erase it.</p>
 <p class="note">The session is saved only when you leave (<kbd>SHIFT</kbd> <kbd>EXIT</kbd>, or turning off by the Sleep Timer). If the calculator loses power or crashes while the CAS is open, what changed since you last left is lost.</p>
 
-<h2 id="console">15. Using the CAS from a computer</h2>
+<h2 id="graphs">15. Graphs</h2>
+<p>Graph <code>y = f(x)</code>, up to four curves at once, each in its own line style (solid, thick, dotted, dashed).</p>
+<table>
+  <tr><th>To graph</th><th>Do</th></tr>
+  <tr><td>what's on the line</td><td><kbd>SHIFT</kbd> <kbd>R/S</kbd> (PLOT). The line is evaluated first (it goes on the stack), then its answer graphed: <code>diff(x^3-2x,x)</code> PLOT graphs <code>3x²-2</code>.</td></tr>
+  <tr><td>X, the last answer</td><td><kbd>SHIFT</kbd> <kbd>R/S</kbd> on an empty line.</td></tr>
+  <tr><td>several curves</td><td>A list: <code>[sin(x),cos(x)]</code> PLOT. Or in the stack browser (<kbd>▲</kbd> on an empty line) <kbd>+</kbd> marks entries (a square at their right) and <kbd>SHIFT</kbd> <kbd>R/S</kbd> graphs the marked ones.</td></tr>
+  <tr><td>over a range</td><td>Type <code>plot(sin(x),x=-pi..pi)</code> and <kbd>ENTER</kbd>.</td></tr>
+</table>
+<p>The graph opens with y fitted to the curves. On it:</p>
+<table>
+  <tr><th>Keys</th><th>Do</th></tr>
+  <tr><td>TRACE</td><td>A dot on a curve, its x and y at the top. <kbd>▲</kbd> <kbd>▼</kbd> move it (SHIFT first: 10 at a time); TRACE again: the next curve; <kbd>ENTER</kbd> brings it to the middle; <kbd>EXIT</kbd> ends tracing.</td></tr>
+  <tr><td>FIT · EQUAL · HOME</td><td>y fitted to the curves · one unit as long across as up · −10 to 10 both ways.</td></tr>
+  <tr><td>ZOOM, <kbd>5</kbd></td><td>The zoom box: move the cross (arrow tabs, or 4 6 8 2), <kbd>ENTER</kbd> a corner, again the other.</td></tr>
+  <tr><td><kbd>+</kbd> <kbd>−</kbd> · <kbd>4</kbd> <kbd>6</kbd> <kbd>8</kbd> <kbd>2</kbd></td><td>Zoom in, out · pan a quarter of the screen (SHIFT first: an eighth).</td></tr>
+  <tr><td><kbd>SHIFT</kbd>, then ROOT MIN MAX ∫dx dy/dx ISECT</td><td>The analysis, on the traced curve. ROOT, MIN, MAX, ∫dx and ISECT take a range: move the dot to its start, <kbd>ENTER</kbd>, to its end, <kbd>ENTER</kbd>. ROOT finds every zero there, ISECT every crossing with another curve, MIN and MAX the lowest and highest; with several, <kbd>▲</kbd> <kbd>▼</kbd> go round them. ∫dx shades the area and gives it; dy/dx shows the tangent and its slope as the dot moves, <kbd>ENTER</kbd> keeps it.</td></tr>
+  <tr><td><kbd>STO</kbd></td><td>Puts what you found on the stack and goes back: the area after ∫dx, the slope after dy/dx, otherwise the point <code>[x,y]</code> (a root's, a minimum's...).</td></tr>
+  <tr><td><kbd>+/−</kbd></td><td>The axis numbers small or mini (also in CAS Settings, PAGE2, and kept).</td></tr>
+  <tr><td><kbd>EXIT</kbd>, BACK, <kbd>←</kbd></td><td>Back to the CAS.</td></tr>
+</table>
+<p class="note">Curves made of the usual functions are drawn at full speed. Anything else (a function only Giac has, or with the angle in grads) is worked out by Giac a point at a time: right, but slower to draw.</p>
+
+<h2 id="console">16. Using the CAS from a computer</h2>
 <p>Connect the PX-42F with USB while the CAS is open, and open its serial port in a terminal (on a Mac, <code>screen /dev/cu.usbmodem*</code>; on Windows, PuTTY). Each line you type is evaluated as if typed on the keys, and goes on the calculator's stack too; lines evaluated on the keys show up in the terminal as well.</p>
 <table>
   <tr><th>Keys</th><th>Do</th></tr>
@@ -253,7 +280,7 @@
 </table>
 <p>π and ≠ can be typed as such.</p>
 
-<h2 id="keys">16. Every key at a glance</h2>
+<h2 id="keys">17. Every key at a glance</h2>
 <table>
   <tr><th>Key</th><th>Alone</th><th>With SHIFT</th></tr>
   <tr><td><kbd>Σ+</kbd> <kbd>1/x</kbd> <kbd>√x</kbd> <kbd>LOG</kbd> <kbd>LN</kbd></td><td>the soft menu's tabs (menu 1: sum, 1/, sqrt, log10, ln)</td><td>menu 1: ANS, ^, ^2, 10^, exp</td></tr>
@@ -273,7 +300,7 @@
   <tr><td><kbd>1</kbd></td><td>1</td><td><code>:=</code></td></tr>
   <tr><td><kbd>×</kbd></td><td><code>*</code></td><td><code>comb(</code></td></tr>
   <tr><td><kbd>+</kbd></td><td><code>+</code></td><td>the catalog</td></tr>
-  <tr><td><kbd>R/S</kbd></td><td>evaluate as a decimal</td><td>nothing</td></tr>
+  <tr><td><kbd>R/S</kbd></td><td>evaluate as a decimal</td><td>PLOT: graph the line, or X</td></tr>
   <tr><td><kbd>EXIT</kbd></td><td>clear the line, then the first menu; held, stop an evaluation</td><td>Quit CAS?</td></tr>
 </table>
 

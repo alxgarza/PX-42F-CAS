@@ -26,6 +26,7 @@ typedef struct {
     uint32_t seq;          /* which save: the newer slot is the one to read */
     giac_modes_t modes;
     bool math_display;
+    bool axis_mini;        /* the graphs' axis numbers in the mini font */
     int def_count;
     session_text_t defs[SESSION_DEFS_MAX];
     int history_count;     /* the oldest first */
