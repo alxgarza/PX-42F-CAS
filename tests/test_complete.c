@@ -1,0 +1,78 @@
+/* complete.c on a computer, against a few of Giac's names (sorted as
+ * strcmp() sorts them, as its table is). */
+#include <stdio.h>
+#include <string.h>
+
+#include "complete.h"
+
+static const char *const giac_names[] = {"%", "+", "Det", "diff", "factor", "factorial", "fsolve", "solve", "sum"};
+
+int giac_bridge_name_count(void) {
+    return (int) (sizeof(giac_names) / sizeof(giac_names[0]));
+}
+
+const char *giac_bridge_name(int i) {
+    return giac_names[i];
+}
+
+static int failures;
+
+/* What prefix finds, as "name( name ..." ("(" after a call). */
+static void expect(const char *prefix, const char *want) {
+    completion_t out[8];
+    int n = complete_find(prefix, out, 8);
+    char got[200] = "";
+    for (int i = 0; i < n && i < 8; i++) {
+        strcat(got, i ? " " : "");
+        strcat(got, out[i].name);
+        strcat(got, out[i].call ? "(" : "");
+    }
+    if (strcmp(got, want) != 0) {
+        printf("FAIL %s: got \"%s\", want \"%s\"\n", prefix, got, want);
+        failures++;
+    }
+}
+
+int main(void) {
+    expect("fac", "factor( factorial(");
+    expect("FAC", "factor( factorial(");
+    expect("s", "solve( sum(");
+    expect("det", "Det(");
+    expect("q", "");
+    expect("", "Det( diff( factor( factorial( fsolve( solve( sum("); /* no operators */
+
+    complete_note_line("a:=5");
+    complete_note_line("  f(x,y):=x+y");
+    complete_note_line("sx := 2");
+    complete_note_line("x+1");      /* no := */
+    complete_note_line("2:=3");     /* not a name */
+    complete_note_line("a:=6");     /* known */
+    expect("a", "a");
+    expect("f", "f( factor( factorial( fsolve(");
+    expect("s", "sx solve( sum(");
+
+    complete_note_line("f:=3"); /* not a function any more */
+    expect("f", "f factor( factorial( fsolve(");
+
+    complete_forget();
+    expect("a", "");
+    expect("f", "factor( factorial( fsolve(");
+
+    completion_t one[1];
+    if (complete_find("f", one, 1) != 3 || strcmp(one[0].name, "factor") != 0) {
+        printf("FAIL max: the count, and only max written\n");
+        failures++;
+    }
+    for (int i = 0; i < 40; i++) { /* the oldest go */
+        char line[16];
+        snprintf(line, sizeof(line), "v%d:=1", i);
+        complete_note_line(line);
+    }
+    expect("v0", "");
+    expect("v39", "v39");
+    complete_note_line("averyveryverylongname:=1"); /* too long to keep */
+    expect("avery", "");
+
+    printf(failures ? "%d failed\n" : "complete: all passed\n", failures);
+    return failures != 0;
+}

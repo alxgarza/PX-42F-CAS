@@ -7,34 +7,63 @@
  * The screen: the history (each line typed on the left, its answer on the
  * right, as math (mathview.h) or, if it can't be, as text wrapped), the
  * line being typed, and the top row's tabs.
- * The keys: the digits and + - x / type themselves; STO =, RCL x, R↓ ( and
- * X<>Y ), CHS a comma, E ^, R/S pi, SIN COS TAN their functions (SHIFT:
- * := y [ ] ; i and the inverse functions); the top row a menu of commands
- * (SHIFT: a second one); SHIFT then ENTER letters (the keys' printed ones,
- * SHIFT for capitals) and back; ENTER evaluates; BSP deletes (SHIFT: the
- * whole line); the arrows bring back earlier lines; EXIT clears the line,
- * and on an empty one goes back to Plus42. Held during an evaluation, EXIT
+ * The keys: what's printed on them, where Giac has the thing (key_text():
+ * the digits, + - x /, SIN COS TAN and SHIFT's inverses,
+ * SHIFT 7 SOLVER solve, SHIFT 8 the integral, SHIFT 9 MATRIX "[", SHIFT 1
+ * ASSIGN ":=", X<>Y ANS (the last answer), SHIFT X<>Y LASTx its text; STO "=", E "e");
+ * R/S evaluates as a decimal (evalf); CHS changes the line's sign; the top row a menu (menus[]), MORE (the XEQ key) the next, SHIFT then
+ * MORE the one before: what's printed on the keys (SHIFT: above them),
+ * what no key has printed on it, commands; SHIFT then + the catalog of
+ * commands by topic (catalog.h); SHIFT then MODES the settings; SHIFT
+ * then ENTER the next of # (these keys), a and A: ALPHA, the PX's own
+ * (alphakeys.h's [a] and [A]: the keys type their letters, SHIFT then the
+ * top row the menu); ▲ ▼ move the cursor, round from end to end,
+ * repeating when held; SHIFT then ▼ completes the name before it
+ * (complete.h); ▲ on an empty line, and SHIFT then ▲, bring back earlier
+ * lines; ENTER evaluates; BSP deletes before the cursor (SHIFT, CLEAR: the
+ * line, on an empty one CLEAR's menu); R↓ drops the last answer (SHIFT:
+ * pi); an operator first on an empty line works on the last answer (ANS);
+ * EXIT clears the line, then goes back to the first menu, then asks
+ * to go back to Plus42. Held during an evaluation, EXIT
  * stops it. */
+#include <ctype.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "pico/flash.h"
 #include "pico/multicore.h"
+#include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
+#include "hardware/flash.h"
 #include "hardware/watchdog.h"
 
+#include "alphakeys.h"
+#include "battery.h"
 #include "cas.h"
+#include "catalog.h"
+#include "complete.h"
+#include "console.h"
 #include "display.h"
+#include "flash_layout.h"
+#include "font_6x8.h"
 #include "font_8x12.h"
 #include "giac_bridge.h"
+#include "icons.h"
 #include "keyboard.h"
 #include "keymap.h"
+#include "session.h"
 #include "mathview.h"
+#include "settings.h"
 
 /* ===================== leaving ===================== */
 
-/* Back to the PX: the word that says so, and a restart. */
+static void session_save(void);
+
+/* Back to the PX: the session kept, the word that says so, and a restart. */
 static void __attribute__((noreturn)) leave(void) {
+    session_save();
     CAS_HANDOFF = CAS_HANDOFF_FROM_CAS;
     watchdog_reboot(0, 0, 0);
     while (true)
@@ -83,6 +112,8 @@ static void history_add(const char *in, const char *out) {
 #define LINE_H     13
 #define INPUT_Y    95
 #define HIST_BOTTOM (INPUT_Y - 3)        /* the history's last row: the rule under it, then the line */
+#define STATUS_H   12                   /* the status bar, the PX's: font_8x12's height */
+#define HIST_TOP   (STATUS_H + 1)       /* the history's first row */
 #define TABS_Y     110                  /* the PX's menus' (ui.h UI_TABS_Y): the bottom 12 rows */
 
 /* Lines of text wrapped at COLS, from the last back: the k-th from the
@@ -97,6 +128,8 @@ static bool wrapped_line(const char *s, int k, char *buf) {
     return true;
 }
 
+static bool math_display = true; /* answers as math (mathview.h), else text */
+
 /* From the newest entry up, as far as there's room: bottom is the row
  * the next thing up ends on; only what fits whole is drawn. */
 static void draw_history(void) {
@@ -104,14 +137,15 @@ static void draw_history(void) {
     for (int e = history_count - 1; e >= 0; e--) {
         char buf[COLS + 1];
         int w, h;
-        if (mathview_size(history[e].out, &w, &h) && w <= DISPLAY_WIDTH && h <= HIST_BOTTOM + 1) {
-            if (bottom - h + 1 < 0)
+        if (math_display && mathview_size(history[e].out, &w, &h) && w <= DISPLAY_WIDTH &&
+            h <= HIST_BOTTOM - HIST_TOP + 1) {
+            if (bottom - h + 1 < HIST_TOP)
                 return;
             mathview_draw(history[e].out, DISPLAY_WIDTH - w, bottom - h + 1);
             bottom -= h + 1;
         } else {
             for (int k = 0; wrapped_line(history[e].out, k, buf); k++, bottom -= LINE_H) {
-                if (bottom - LINE_H + 2 < 0)
+                if (bottom - LINE_H + 2 < HIST_TOP)
                     return;
                 int tw = (int) strlen(buf) * font_8x12.advance;
                 display_draw_string(&font_8x12, buf, (uint8_t) (DISPLAY_WIDTH - tw), (uint8_t) (bottom - LINE_H + 2),
@@ -119,7 +153,7 @@ static void draw_history(void) {
             }
         }
         for (int k = 0; wrapped_line(history[e].in, k, buf); k++, bottom -= LINE_H) {
-            if (bottom - LINE_H + 2 < 0)
+            if (bottom - LINE_H + 2 < HIST_TOP)
                 return;
             display_draw_string(&font_8x12, buf, 0, (uint8_t) (bottom - LINE_H + 2), 0x00);
         }
@@ -149,43 +183,63 @@ typedef struct {
     const char *tab, *text;
 } soft_t;
 
-static const soft_t soft_plain[6] = {
-        {"FACTR", "factor("}, {"EXPND", "expand("}, {"SOLVE", "solve("},
-        {"INT", "int("},      {"DIFF", "diff("},    {"SIMPL", "simplify("},
+/* PI is typed as the font's pi (code 7) and given to Giac as "pi"
+ * (giac_text()). */
+#define PI "\x07"
+/* Not equal, the same way: the font's code 12, Giac's "!=". */
+#define NE "\x0c"
+
+/* The top row's menus, one after another: MORE, the last tab of each (the
+ * XEQ key), shows the next (SHIFT then MORE the one before); EXIT on an
+ * empty line goes back to the first. A tab with no text is MORE. */
+#define MORE {"MORE", NULL}
+static const soft_t menus[][6] = {
+        /* What's printed on the keys (Sigma+ is sum)... */
+        {{"\x05+", "sum("}, {"1/x", "1/"}, {"\x02x", "sqrt("}, {"LOG", "log10("}, {"LN", "ln("}, MORE},
+        /* ...what no key has printed on it ("[" is SHIFT 9's too, beside its "]")... */
+        {{"x", "x"}, {"(", "("}, {")", ")"}, {"^", "^"}, {"i", "i"}, MORE},
+        {{",", ","}, {"[", "["}, {"]", "]"}, {";", ";"}, {":=", ":="}, MORE},
+        {{"=", "="}, {NE, NE}, {"<", "<"}, {">", ">"}, {"!", "!"}, MORE}, /* < then = types <= */
+        /* ...and commands (the rest are in the catalog). */
+        {{"FACTR", "factor("}, {"EXPND", "expand("}, {"SOLVE", "solve("}, {"INT", "int("}, {"DIFF", "diff("}, MORE},
+        {{"SIMPL", "simplify("}, {"LIMIT", "limit("}, {"SERIE", "series("}, {"SUBST", "subst("}, {"EVALF", "evalf("},
+         MORE},
 };
-static const soft_t soft_shift[6] = {
-        {"LIMIT", "limit("}, {"SERIE", "series("}, {"SUM", "sum("},
-        {"SUBST", "subst("}, {"EVALF", "evalf("},  {"SQRT", "sqrt("},
+#define MENUS ((int) (sizeof(menus) / sizeof(menus[0])))
+/* The first menu with SHIFT: what's printed above its keys, but ANS on
+ * Sigma- (which has nothing in Giac). */
+static const soft_t menu_printed_shift[6] = {
+        {"ANS", "ANS"}, {"y^x", "^"}, {"x^2", "^2"}, {"10^x", "10^"}, {"e^x", "exp("}, MORE,
 };
 
-/* The other keys, by HP-42S key code (keymap.h): plain, with SHIFT. */
+/* The other keys, by HP-42S key code (keymap.h), as printed on them where
+ * Giac has the thing: plain, with SHIFT. STO types "=", which equations
+ * need and a CAS line has no other use for; a key printed with something
+ * Giac hasn't types nothing. */
 static const char *key_text(int code, bool shift) {
     switch (code) {
-        case HPK_STO: return shift ? ":=" : "=";
-        case HPK_RCL: return shift ? "y" : "x";
-        case HPK_RDN: return shift ? "[" : "(";
-        case HPK_SWAP: return shift ? "]" : ")";
-        case HPK_CHS: return shift ? ";" : ",";
-        case HPK_E: return "^";
-        case HPK_RUN: return shift ? "i" : "pi";
+        case HPK_STO: return shift ? "i" : "="; /* SHIFT: COMPLEX */
+        case HPK_RDN: return shift ? PI : NULL;
+        case HPK_SWAP: return shift ? NULL : "ANS"; /* the last answer (SHIFT, LASTx: its text) */
+        case HPK_E: return shift ? NULL : "e";
         case HPK_SIN: return shift ? "asin(" : "sin(";
         case HPK_COS: return shift ? "acos(" : "cos(";
         case HPK_TAN: return shift ? "atan(" : "tan(";
-        case HPK_DIV: return "/";
-        case HPK_MUL: return "*";
-        case HPK_SUB: return "-";
+        case HPK_7: return shift ? "solve(" : "7"; /* SOLVER */
+        case HPK_8: return shift ? "int(" : "8";   /* the integral */
+        case HPK_9: return shift ? "[" : "9";      /* MATRIX */
+        case HPK_MUL: return shift ? "comb(" : "*"; /* PROB */
+        case HPK_1: return shift ? ":=" : "1";     /* ASSIGN */
+        case HPK_DIV: return shift ? NULL : "/";
+        case HPK_SUB: return shift ? NULL : "-";
         case HPK_ADD: return "+";
-        case HPK_DOT: return ".";
-        case HPK_0: return "0";
-        case HPK_1: return "1";
-        case HPK_2: return "2";
-        case HPK_3: return "3";
-        case HPK_4: return "4";
-        case HPK_5: return "5";
-        case HPK_6: return "6";
-        case HPK_7: return "7";
-        case HPK_8: return "8";
-        case HPK_9: return "9";
+        case HPK_DOT: return shift ? NULL : ".";
+        case HPK_0: return shift ? NULL : "0";
+        case HPK_2: return shift ? NULL : "2";
+        case HPK_3: return shift ? NULL : "3";
+        case HPK_4: return shift ? NULL : "4";
+        case HPK_5: return shift ? NULL : "5";
+        case HPK_6: return shift ? NULL : "6";
         default: return NULL;
     }
 }
@@ -193,59 +247,352 @@ static const char *key_text(int code, bool shift) {
 #define HPK_SHIFT 28
 #define HPK_BSP   17
 
-/* A key going down: its place, waiting for the one before to be let go. */
-static bool held;
+/* A key going down: its place, waiting for the one before to be let go --
+ * except an arrow moving the cursor (or the completion list), which
+ * repeats while held (repeat_arrow, set by what it did): crossing a long
+ * line one press a character was too slow. */
+#define REPEAT_DELAY_US 400000
+#define REPEAT_US       80000
+static bool held, repeat_arrow;
+static uint8_t held_row, held_col;
+static uint64_t repeat_at;
 
 static bool next_key(uint8_t *row, uint8_t *col) {
     uint8_t r, c;
     bool down = keyboard_scan(&r, &c);
+    uint64_t now = time_us_64();
     if (held) {
         held = down;
+        if (down && repeat_arrow && r == held_row && c == held_col && now >= repeat_at) {
+            repeat_at = now + REPEAT_US;
+            *row = r;
+            *col = c;
+            return true;
+        }
         return false;
     }
     if (!down)
         return false;
     held = true;
+    held_row = r;
+    held_col = c;
+    repeat_arrow = false;
+    repeat_at = now + REPEAT_DELAY_US;
     *row = r;
     *col = c;
     return true;
 }
+
+/* The key down now (that opened a dialog, stopped an evaluation...) is
+ * spent: let go first. */
+static void swallow_key(void) {
+    held = true;
+    repeat_arrow = false;
+}
+
+/* ===================== the PX's lists (ui.h) ===================== */
+
+/* The port ui.c draws and reads keys through: the catalog's lists look
+ * and work as the PX's menus. */
+
+static bool shift;
+static uint64_t last_key;
+
+static void port_fill(int x, int y, int w, int h, int black) {
+    int x1 = x + w - 1, y1 = y + h - 1;
+    x = x < 0 ? 0 : x;
+    y = y < 0 ? 0 : y;
+    x1 = x1 >= DISPLAY_WIDTH ? DISPLAY_WIDTH - 1 : x1;
+    y1 = y1 >= DISPLAY_HEIGHT ? DISPLAY_HEIGHT - 1 : y1;
+    if (x <= x1 && y <= y1)
+        display_fill_rect((uint8_t) x, (uint8_t) y, (uint8_t) x1, (uint8_t) y1, black != 0);
+}
+
+/* The large font isn't linked: the lists use the small one alone. */
+static const display_font_t *port_font(int font) {
+    return font == PX_FONT_MINI ? &font_6x8 : &font_8x12;
+}
+
+static int port_text(int x, int y, const char *s, int font, int inverse) {
+    const display_font_t *f = port_font(font);
+    for (; *s != 0 && x < DISPLAY_WIDTH; s++, x += f->advance)
+        if (x >= 0 && y >= 0 && y < DISPLAY_HEIGHT)
+            display_draw_char(f, *s, (uint8_t) x, (uint8_t) y, inverse ? 0xFF : 0x00);
+    return x;
+}
+
+static int port_text_width(const char *s, int font) {
+    return (int) strlen(s) * port_font(font)->advance;
+}
+
+/* A key going down, as a place (the app API's: XEQ and TAN, the matrix's
+ * row 7, are the top row's and the next one's last); SHIFT is the port's
+ * own. PX_UI_QUIT when it's been idle long enough to leave. */
+static int port_key(void) {
+    while (true) {
+        uint8_t row, col;
+        if (next_key(&row, &col)) {
+            last_key = time_us_64();
+            if (key_matrix[row][col] == HPK_SHIFT) {
+                shift = !shift;
+                return UI_REDRAW;
+            }
+            int place = row == 7 ? PX_KEY(col, 5) : PX_KEY(row, col);
+            if (shift)
+                place |= UI_SHIFTED;
+            shift = false;
+            return place;
+        }
+        if (time_us_64() - last_key > IDLE_LEAVE_US)
+            return PX_UI_QUIT;
+        sleep_ms(10);
+    }
+}
+
+static int port_shifted(void) {
+    return shift;
+}
+
+static const ui_port_t cas_ui = {port_fill, port_text, port_text_width, display_flush,
+                                 port_key,  port_shifted, NULL,          NULL,
+                                 NULL};
 
 /* ===================== the command line ===================== */
 
 #define LINE_MAX 400
 
 static char line[LINE_MAX + 1];
-static int line_len;
-static bool shift, alpha;
-static int recall = -1; /* the history entry brought back, -1 none */
+static int line_len, cursor; /* the cursor: where typing goes in, 0..line_len */
+/* ALPHA: off (0, "#"), or the PX's ALPHA_MODE_UPPER [A] or ALPHA_MODE_LOWER
+ * [a] (its third, [ ], picks from Plus42's ALPHA menu, which isn't here).
+ * SHIFT then ENTER goes round them: # A a. */
+static int alpha;
+
+static int menu; /* the top row's (menus[]) */
+static int menu_before_alpha;
+
+/* Lower case first: Giac's commands are (FACTOR isn't factor). ALPHA opens
+ * on the symbols menu ( ( ) , come after a name), and leaving it puts the
+ * menu back. */
+static void next_mode(void) {
+    if (alpha == 0) {
+        menu_before_alpha = menu;
+        menu = 1;
+    }
+    alpha = alpha == 0 ? ALPHA_MODE_LOWER : alpha == ALPHA_MODE_LOWER ? ALPHA_MODE_UPPER : 0;
+    if (alpha == 0)
+        menu = menu_before_alpha;
+}
+static int recall = -1; /* the history entry brought back (SHIFT ▲ goes on before it), -1 none */
+static bool clearing;   /* CLEAR's menu is up (SHIFT then BSP on an empty line) */
 static char answer[ANSWER_MAX];
 
+/* Typing goes in at the cursor. */
 static void type(const char *s) {
     size_t n = strlen(s);
     if (line_len + (int) n <= LINE_MAX) {
-        memcpy(line + line_len, s, n);
+        memmove(line + cursor + n, line + cursor, (size_t) (line_len - cursor + 1));
+        memcpy(line + cursor, s, n);
         line_len += (int) n;
-        line[line_len] = 0;
+        cursor += (int) n;
     }
+}
+
+/* n characters before the cursor gone. */
+static void delete_before(int n) {
+    if (n > cursor)
+        n = cursor;
+    memmove(line + cursor - n, line + cursor, (size_t) (line_len - cursor + 1));
+    line_len -= n;
+    cursor -= n;
+}
+
+static void clear_line(void) {
+    line_len = cursor = 0;
+    line[0] = 0;
+    recall = -1;
+}
+
+/* What the top row is now. */
+/* CLEAR's menu, as the HP-42S's (CLST, the stack); CLV forgets every
+ * variable (after x:=5, solve(...,x) can't solve for x). */
+static const soft_t clear_menu[6] = {
+        {"CLST", NULL}, {"CLV", NULL}, {"", ""}, {"", ""}, {"", ""}, {"EXIT", NULL},
+};
+
+static const soft_t *top_row(void) {
+    if (clearing)
+        return clear_menu;
+    return menu == 0 && shift && !alpha ? menu_printed_shift : menus[menu];
+}
+
+/* A character a name or number is made of (pi next to one needs a "*":
+ * "2pi" isn't Giac's). */
+static bool word_char(char c) {
+    return c == '_' || (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z');
+}
+
+/* The line as Giac reads it: the font's pi as "pi", with "*" where it
+ * touches a number, a name, another pi or a parenthesis; ANS (an operator
+ * typed first on an empty line, as a calculator's stack) as the last
+ * answer, in parentheses. Too long for out: cut, and Giac says what's
+ * wrong with it. */
+static void giac_text(const char *in, char *out, size_t size) {
+    const char *ans = history_count > 0 && history[history_count - 1].out != NULL ? history[history_count - 1].out : "0";
+    size_t n = 0, ans_len = strlen(ans);
+    giac_modes_t m;
+    giac_bridge_get_modes(&m);
+    for (const char *s = in; *s != 0 && n + 5 < size; s++) {
+        char before = s > in ? s[-1] : 0;
+        if (strncmp(s, "ANS", 3) == 0 && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3]) && n + ans_len + 5 < size) {
+            if (word_char(before) || before == ')' || before == PI[0]) /* 2ANS */
+                out[n++] = '*';
+            out[n++] = '(';
+            memcpy(out + n, ans, ans_len);
+            n += ans_len;
+            out[n++] = ')';
+            if (s[3] == '(') /* a pi after has its own */
+                out[n++] = '*';
+            s += 2;
+            continue;
+        }
+        /* With Use i, a lone I (ALPHA's capitals) is i: 56+8I. */
+        if (*s == 'I' && m.use_i && !word_char(before) && !word_char(s[1])) {
+            out[n++] = 'i';
+            continue;
+        }
+        if (*s == NE[0]) {
+            memcpy(out + n, "!=", 2);
+            n += 2;
+            continue;
+        }
+        if (*s != PI[0]) {
+            out[n++] = *s;
+            continue;
+        }
+        if (word_char(before) || before == ')' || before == PI[0])
+            out[n++] = '*';
+        memcpy(out + n, "pi", 2);
+        n += 2;
+        if (word_char(s[1]) || s[1] == '(')
+            out[n++] = '*';
+    }
+    out[n] = 0;
+}
+
+/* An operator typed first on an empty line works on the last answer:
+ * the line starts "ANS" (giac_text()). */
+static void type_operator(const char *op) {
+    if (line_len == 0 && history_count > 0 && op[0] != 0 && strchr("+-*/^!", op[0]) != NULL)
+        type("ANS");
+    type(op);
+}
+
+#define FOUND_MAX 300
+#define PICK_ROWS 6 /* 13 px each, over the history */
+static completion_t found[FOUND_MAX];
+static struct {
+    bool on;
+    int n, sel, top;
+} pick;
+
+/* The names that fit line[start..]; false when none. */
+static bool pick_find(int start) {
+    char prefix[32];
+    int plen = cursor - start < (int) sizeof(prefix) - 1 ? cursor - start : (int) sizeof(prefix) - 1;
+    memcpy(prefix, line + start, (size_t) plen);
+    prefix[plen] = 0;
+    pick.n = complete_find(prefix, found, FOUND_MAX);
+    if (pick.n > FOUND_MAX)
+        pick.n = FOUND_MAX;
+    pick.sel = pick.top = 0;
+    return pick.n > 0;
+}
+
+static void pick_take(int start) {
+    delete_before(cursor - start);
+    type(found[pick.sel].name);
+    if (found[pick.sel].call)
+        type("(");
+}
+
+static void draw_pick(void) {
+    display_fill_rect(0, HIST_TOP, DISPLAY_WIDTH - 1, INPUT_Y - 3, false);
+    if (pick.sel < pick.top)
+        pick.top = pick.sel;
+    if (pick.sel >= pick.top + PICK_ROWS)
+        pick.top = pick.sel - PICK_ROWS + 1;
+    for (int r = 0; r < PICK_ROWS && pick.top + r < pick.n; r++) {
+        int i = pick.top + r, y = HIST_TOP + r * LINE_H;
+        bool on = i == pick.sel;
+        if (on)
+            display_fill_rect(0, (uint8_t) y, DISPLAY_WIDTH - 1, (uint8_t) (y + LINE_H - 1), true);
+        char row[COLS + 1];
+        snprintf(row, sizeof(row), "%s%s", found[i].name, found[i].call ? "(" : "");
+        display_draw_string(&font_8x12, row, 4, (uint8_t) (y + 1), on ? 0xFF : 0x00);
+    }
+    char count[16]; /* where in the list, at the top right */
+    snprintf(count, sizeof(count), "%d/%d", pick.sel + 1, pick.n);
+    int w = (int) strlen(count) * font_6x8.advance;
+    display_fill_rect((uint8_t) (DISPLAY_WIDTH - w - 2), HIST_TOP, DISPLAY_WIDTH - 1, HIST_TOP + 8, pick.sel != 0);
+    display_draw_string(&font_6x8, count, (uint8_t) (DISPLAY_WIDTH - w - 1), HIST_TOP, pick.sel != 0 ? 0xFF : 0x00);
+}
+
+/* The status bar, as the PX's: what the answers will be (the angle, exact
+ * or decimal, the number format, complex), and at the right the keys' mode
+ * ([#] these keys, [a] [A] ALPHA), SHIFT, the battery. */
+static void draw_status(void) {
+    static const char *const angles[] = {"RAD", "DEG", "GRD"};
+    giac_modes_t m;
+    giac_bridge_get_modes(&m);
+    char left[32];
+    snprintf(left, sizeof(left), "%s %s%s%s", angles[m.angle % 3], m.exact ? "EXACT" : "DECIMAL",
+             m.format == 1 ? " SCI" : m.format == 2 ? " ENG" : "", m.complex || m.use_i ? " CPLX" : "");
+    display_fill_rect(0, 0, DISPLAY_WIDTH - 1, STATUS_H - 1, true);
+    display_draw_string(&font_8x12, left, 2, 0, 0xFF);
+    int x = DISPLAY_WIDTH - 19; /* icons.h's 18 x 10 gauge, a 1 px margin */
+    icon_battery((uint8_t) x, 1, battery_level());
+    x -= 2 + font_8x12.advance;
+    if (shift)
+        display_draw_char(&font_8x12, '\r', (uint8_t) x, 0, 0xFF); /* ↵, the PX's SHIFT sign */
+    x -= 2 + 3 * font_8x12.advance;
+    display_draw_string(&font_8x12, alpha == ALPHA_MODE_UPPER ? "[A]" : alpha ? "[a]" : "[#]", (uint8_t) x, 0, 0xFF);
 }
 
 static void draw(const char *status) {
     display_clear();
+    draw_status();
     draw_history();
+    if (pick.on)
+        draw_pick();
     /* The line: its end, if it's longer than the screen; the mode before it. */
     char shown[COLS + 1];
-    const char *mark = alpha ? (shift ? "A>" : "a>") : (shift ? "^>" : ">");
-    int room = COLS - (int) strlen(mark);
-    const char *tail = line_len > room ? line + line_len - room : line;
-    snprintf(shown, sizeof(shown), "%s%s", mark, status != NULL ? status : tail);
+    const char *mark = ">"; /* the keys' mode and SHIFT are in the status bar */
+    /* What of the line shows: from view, moved to keep the cursor's cell
+     * on the screen (at the end, the cell after the last character). */
+    static int view;
+    int marked = (int) strlen(mark), room = COLS - marked;
+    if (cursor < view)
+        view = cursor;
+    if (cursor > view + room - 1)
+        view = cursor - room + 1;
+    if (view > 0 && line_len - view < room - 1) /* no empty room at the end while there's more before */
+        view = line_len - room + 1 > 0 ? line_len - room + 1 : 0;
+    snprintf(shown, sizeof(shown), "%s%.*s", mark, room, status != NULL ? status : line + view);
     display_fill_rect(0, INPUT_Y - 2, DISPLAY_WIDTH - 1, INPUT_Y - 2, true);
     display_draw_string(&font_8x12, shown, 0, INPUT_Y, 0x00);
-    if (alpha) {
-        static const char *const none[6] = {"", "", "", "", "", ""};
-        draw_tabs(none);
+    if (status == NULL) { /* the cursor: a line under its cell, steady */
+        int x = (marked + cursor - view) * font_8x12.advance;
+        display_fill_rect((uint8_t) x, INPUT_Y + 12, (uint8_t) (x + font_8x12.advance - 2), INPUT_Y + 13, true);
+    }
+    if (pick.on) {
+        /* No tabs: the top row types letters while the list is up (a USE
+         * tab on F1 typed an "a"); what the keys do instead. */
+        static const char hint[] = "Use ENTER  \x5e\x0e  \x10  EXIT";
+        display_fill_rect(0, TABS_Y, DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1, true);
+        display_draw_string(&font_6x8, hint, 2, TABS_Y + 2, 0xFF);
     } else {
-        const soft_t *soft = shift ? soft_shift : soft_plain;
+        const soft_t *soft = top_row();
         const char *tabs[6];
         for (int i = 0; i < 6; i++)
             tabs[i] = soft[i].tab;
@@ -254,17 +601,368 @@ static void draw(const char *status) {
     display_flush();
 }
 
-static void evaluate(const char *in) {
+/* What an ALPHA key's character types: Giac's names for the PX's divide,
+ * multiply and pi. */
+static const char *alpha_text(int ch) {
+    static char one[2];
+    switch (ch) {
+        case 0x00F7: return "/";
+        case 0x00D7: return "*";
+        case 0x03C0: return PI;
+        default:
+            one[0] = (char) ch;
+            return one;
+    }
+}
+
+/* Giac prints decimals without the 0 before the point (.333333333): put
+ * back wherever a point starts a number, outside strings, as far as the
+ * buffer has room. */
+static void leading_zeros(char *s, size_t size) {
+    size_t len = strlen(s);
+    bool quoted = false;
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] == '"')
+            quoted = !quoted;
+        if (quoted || s[i] != '.' || !(s[i + 1] >= '0' && s[i + 1] <= '9'))
+            continue;
+        if (i > 0 && (word_char(s[i - 1]) || s[i - 1] == ')' || s[i - 1] == ']' || s[i - 1] == '.'))
+            continue;
+        if (len + 2 > size)
+            return;
+        memmove(s + i + 1, s + i, len - i + 1);
+        s[i] = '0';
+        len++;
+        i++;
+    }
+}
+
+/* The line evaluated, and its answer added to the history; decimal (R/S):
+ * as a decimal number, through evalf. */
+/* The lines that stored something (x:=5, f(x):=x^2), as Giac read them,
+ * the last per name: the session replays them at the next start. */
+static char *defs[SESSION_DEFS_MAX];
+static int def_count;
+
+static void drop_def(int i) {
+    free(defs[i]);
+    memmove(defs + i, defs + i + 1, sizeof(defs[0]) * (size_t) (def_count - i - 1));
+    def_count--;
+}
+
+static void note_definition(const char *text) {
+    char name[64], other[64];
+    bool call;
+    if (!complete_definition(text, name, sizeof(name), &call))
+        return;
+    for (int i = 0; i < def_count; i++)
+        if (complete_definition(defs[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
+            drop_def(i);
+            break;
+        }
+    if (def_count == SESSION_DEFS_MAX) /* the oldest goes */
+        drop_def(0);
+    if ((defs[def_count] = copy(text)) != NULL)
+        def_count++;
+}
+
+static void evaluate_from(const char *in, bool decimal, bool console) {
     draw("Working... EXIT stops");
-    uint32_t ms = giac_bridge_eval(in, answer, sizeof(answer));
+    static char text[LINE_MAX * 4 + ANSWER_MAX * 2 + 8];
+    if (decimal) {
+        strcpy(text, "evalf(");
+        giac_text(in, text + 6, sizeof(text) - 7);
+        strcat(text, ")");
+    } else
+        giac_text(in, text, sizeof(text));
+    uint32_t ms = giac_bridge_eval(text, answer, sizeof(answer));
+    leading_zeros(answer, sizeof(answer));
+    complete_note_line(in);
+    note_definition(text);
     /* The EXIT that stopped it is still down: let go first, or it would
      * count again, and on the empty line leave the CAS. */
-    held = true;
+    swallow_key();
     history_add(in, answer);
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);
-    printf("> %s\n%s\n[%lu ms; heap in use %lu KB, most %lu KB]\n", in, answer, (unsigned long) ms,
-           (unsigned long) (used / 1024), (unsigned long) (peak / 1024));
+    console_answer(in, answer, console, ms, used, peak);
+}
+
+static void evaluate(const char *in, bool decimal) {
+    evaluate_from(in, decimal, false);
+}
+
+/* Where a sum's + or - (not a sign, not an exponent's: 1e-5), or an
+ * equation's or list's =, <, >, !=, comma, is outside every parenthesis
+ * and bracket in s[from..] (a minus in front would bind tighter): -1 none. */
+static int top_level_op(const char *s, int from) {
+    int depth = 0;
+    for (int i = from; s[i] != 0; i++) {
+        char c = s[i];
+        if (c == '(' || c == '[')
+            depth++;
+        else if (c == ')' || c == ']')
+            depth--;
+        else if (depth == 0 && i > from && strchr("+-=<>,;" NE, c) != NULL &&
+                 !(s[i - 1] == 'e' && i >= 2 && s[i - 2] >= '0' && s[i - 2] <= '9'))
+            return i;
+    }
+    return -1;
+}
+
+/* s[from] is "(" and its ")" is s's last character. */
+static bool wrapped(const char *s, int from) {
+    int len = (int) strlen(s), depth = 0;
+    if (s[from] != '(' || len == 0 || s[len - 1] != ')')
+        return false;
+    for (int i = from; i < len; i++) {
+        depth += s[i] == '(' ? 1 : s[i] == ')' ? -1 : 0;
+        if (depth == 0 && i < len - 1)
+            return false;
+    }
+    return true;
+}
+
+/* CHS: the line's sign changed, -(...) around it or taken off again (on
+ * an empty line, the last answer's: -ANS). */
+static void change_sign(void) {
+    if (line_len == 0) {
+        if (history_count == 0) {
+            type("-");
+            return;
+        }
+        type("ANS");
+    }
+    char was[LINE_MAX + 1];
+    strcpy(was, line);
+    clear_line();
+    if (was[0] == '-' && wrapped(was, 1)) { /* -(...): the parentheses go too */
+        was[strlen(was) - 1] = 0;
+        type(was + 2);
+    } else if (was[0] == '-' && top_level_op(was, 1) < 0)
+        type(was + 1);
+    else if (top_level_op(was, 0) < 0 && (int) strlen(was) < LINE_MAX) {
+        type("-");
+        type(was);
+    } else if ((int) strlen(was) + 3 <= LINE_MAX) {
+        type("-(");
+        type(was);
+        type(")");
+    } else
+        type(was);
+}
+
+/* The newest n answers (the stack's top) gone. */
+static void drop(int n) {
+    for (; n > 0 && history_count > 0; n--) {
+        history_count--;
+        free(history[history_count].in);
+        free(history[history_count].out);
+    }
+    recall = -1;
+}
+
+/* CLEAR's CLST (stack) or CLV (variables), asked first. */
+static void clear_what(bool stack) {
+    if (stack && history_count == 0)
+        return;
+    swallow_key(); /* the key that asked */
+    if (ui_dialog(&cas_ui, PX_UI_ICON_CAUTION, stack ? "Clear the stack?" : "Forget all variables?", "OK",
+                  "CANCEL") != PX_UI_ENTER)
+        return;
+    if (stack)
+        drop(history_count);
+    else {
+        char out[64];
+        giac_bridge_eval("rm_all_vars()", out, sizeof(out));
+        complete_forget();
+        while (def_count > 0)
+            drop_def(def_count - 1);
+    }
+}
+
+/* SHIFT then ▼: the name before the cursor completed -- at once if
+ * only one fits, else from a list drawn over the history, the line still
+ * under it: letters typed go on the line and narrow the list, BSP widens it
+ * (closes it, the name gone), the arrows move, ENTER takes the name, EXIT
+ * closes it keeping what's typed, as does nothing fitting any more. While
+ * it's open every lettered key types its letter, whatever the mode. */
+/* A key going down, waiting; false at the idle timeout. */
+static bool wait_key(uint8_t *row, uint8_t *col) {
+    while (!next_key(row, col)) {
+        if (time_us_64() - last_key > IDLE_LEAVE_US)
+            return false;
+        sleep_ms(10);
+    }
+    last_key = time_us_64();
+    return true;
+}
+
+/* Where the name ending at the cursor starts (2x: the name is x), or -1. */
+static int name_at_cursor(void) {
+    int start = cursor;
+    while (start > 0 && (isalnum((unsigned char) line[start - 1]) || line[start - 1] == '_'))
+        start--;
+    while (start < cursor && !isalpha((unsigned char) line[start]))
+        start++;
+    return start < cursor ? start : -1;
+}
+
+static bool complete_name(void) {
+    int start = name_at_cursor();
+    if (start < 0 || !pick_find(start))
+        return true;
+    if (pick.n == 1) {
+        pick_take(start);
+        return true;
+    }
+    pick.on = true;
+    while (pick.on) {
+        draw(NULL);
+        uint8_t row, col;
+        if (!wait_key(&row, &col)) {
+            pick.on = false;
+            return false;
+        }
+        int code = key_matrix[row][col];
+        bool was_shift = shift;
+        shift = false;
+        if (code == HPK_SHIFT)
+            shift = !was_shift;
+        else if (code == HPK_UP) {
+            pick.sel = pick.sel > 0 ? pick.sel - 1 : pick.n - 1;
+            repeat_arrow = true;
+        } else if (code == HPK_DOWN) {
+            pick.sel = pick.sel + 1 < pick.n ? pick.sel + 1 : 0;
+            repeat_arrow = true;
+        }
+        else if (code == HPK_ENTER) {
+            pick_take(start);
+            pick.on = false;
+        } else if (code == HPK_EXIT)
+            pick.on = false;
+        else if (code == HPK_BSP) {
+            delete_before(1);
+            pick.on = cursor > start && pick_find(start);
+        } else {
+            alpha_state_t st = {alpha == ALPHA_MODE_UPPER ? ALPHA_MODE_UPPER : ALPHA_MODE_LOWER, was_shift,
+                                ALPHA_MENU_PAGE1, false, 0, false};
+            alpha_key_t k = alpha_key(row, col, &st);
+            if (k.kind == ALPHA_KEY_CHAR && k.value < 128 && (isalnum(k.value) || k.value == '_')) {
+                char one[2] = {(char) k.value, 0};
+                type(one);
+                pick.on = pick_find(start);
+            }
+        }
+    }
+    return true;
+}
+
+/* EXIT on the empty line: back to the PX, if so. The dialog dims the
+ * screen it's drawn over; the screen is drawn again after. */
+static bool ask_quit(void) {
+    swallow_key(); /* the EXIT that asked */
+    int r = ui_dialog(&cas_ui, PX_UI_ICON_CAUTION, "Quit CAS?", "OK", "CANCEL");
+    return r == PX_UI_ENTER || r == PX_UI_QUIT;
+}
+
+/* All the credits, a page of their own (INFO's Credits row). */
+static void credits(const ui_port_t *port) {
+    ui_view_leave(port, "CAS Credits",
+                  "PX-42F CAS, built " __DATE__ " " __TIME__ ".\n\n"
+                  "Design: Alex Garza, the PX-42F (github.com/alxgarza).\n\n"
+                  "Giac 2.1.0, the computer algebra system behind Xcas and the HP Prime: Bernard Parisse, "
+                  "Institut Fourier, Universite Grenoble Alpes. GNU GPL version 3.\n\n"
+                  "libtommath 0.39 by Tom St Denis, in Bernard Parisse's version: public domain.\n\n"
+                  "The screen, keys, math display, catalog and console: the PX-42F project, GNU GPL version 3. "
+                  "Source: github.com/alxgarza/PX-42F-CAS",
+                  "BACK");
+}
+
+/* Powers of ten a choice picks from: the nearest to v. */
+static int nearest(double v, const double *choices, int n) {
+    int best = 0;
+    for (int i = 1; i < n; i++)
+        if (fabs(log10(v) - log10(choices[i])) < fabs(log10(v) - log10(choices[best])))
+            best = i;
+    return best;
+}
+
+/* SHIFT then MODES: CAS Settings, as the HP Prime's, on three pages its
+ * tabs pick (F1-F3; the form only shows 16 rows, FORM_MAX in ui.c): Giac's
+ * everyday settings, its limits with the PX's Math Display, and Info.
+ * Each change counts at once, as the PX's settings forms; for this session
+ * only (the CAS keeps nothing yet). False when the port said to stop. */
+#define PAGES 3
+static bool settings(void) {
+    static const char *const angles[] = {"Radians", "Degrees", "Grads"};
+    static const char *const formats[] = {"Standard", "Scientific", "Engineering"};
+    static const char *const integers[] = {"Decimal", "Hex", "Octal", "Binary"};
+    static const char *const simplify[] = {"None", "Minimum", "Maximum"};
+    static const char *const epsilons[] = {"1E-6", "1E-8", "1E-10", "1E-12", "1E-14"};
+    static const double epsilon_values[] = {1e-6, 1e-8, 1e-10, 1e-12, 1e-14};
+    static const char *const probabilities[] = {"1E-10", "1E-12", "1E-15", "1E-20"};
+    static const double probability_values[] = {1e-10, 1e-12, 1e-15, 1e-20};
+    static int page, selected[PAGES];
+    giac_modes_t m;
+    giac_bridge_get_modes(&m);
+    int math = math_display;
+    int eps = nearest(m.epsilon, epsilon_values, 5), prob = nearest(m.probability, probability_values, 4);
+    px_ui_field_t everyday[] = {
+            {"Angle Measure", PX_UI_CHOICE, 0, &m.angle, angles, 3, NULL, 0, 0, 0, NULL},
+            {"Number Format", PX_UI_CHOICE, 0, &m.format, formats, 3, NULL, 0, 0, 0, NULL},
+            {"Digits", PX_UI_NUMBER, 0, &m.digits, NULL, 0, NULL, 1, 14, 0, NULL},
+            {"Integers", PX_UI_CHOICE, 0, &m.integers, integers, 4, NULL, 0, 0, 0, NULL},
+            {"Simplify", PX_UI_CHOICE, 0, &m.simplify, simplify, 3, NULL, 0, 0, 0, NULL},
+            {"Exact", PX_UI_TOGGLE, 0, &m.exact, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Complex", PX_UI_TOGGLE, 0, &m.complex, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Use \x02", PX_UI_TOGGLE, 0, &m.sqrt, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Use i", PX_UI_TOGGLE, 0, &m.use_i, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Principal", PX_UI_TOGGLE, 0, &m.principal, NULL, 0, NULL, 0, 0, 0, NULL},
+            {"Increasing", PX_UI_TOGGLE, 0, &m.increasing, NULL, 0, NULL, 0, 0, 0, NULL},
+    };
+    px_ui_field_t limits[] = {
+            {"Recursive Evaluation", PX_UI_NUMBER, 0, &m.rec_eval, NULL, 0, NULL, 1, 100, 0, NULL},
+            {"Recursive Replacement", PX_UI_NUMBER, 0, &m.rec_replace, NULL, 0, NULL, 1, 100, 0, NULL},
+            {"Recursive Function", PX_UI_NUMBER, 0, &m.rec_function, NULL, 0, NULL, 1, 100, 0, NULL},
+            {"Epsilon", PX_UI_CHOICE, 0, &eps, epsilons, 5, NULL, 0, 0, 0, NULL},
+            {"Probability", PX_UI_CHOICE, 0, &prob, probabilities, 4, NULL, 0, 0, 0, NULL},
+            {"Newton", PX_UI_NUMBER, 0, &m.newton, NULL, 0, NULL, 1, 200, 0, NULL},
+            {"Math Display", PX_UI_TOGGLE, 0, &math, NULL, 0, NULL, 0, 0, 0, NULL},
+    };
+    /* Info: rows to read; ENTER on Credits shows them all. */
+    px_ui_field_t info[] = {
+            {"Program", PX_UI_BUTTON, 0, NULL, NULL, 0, NULL, 0, 0, 0, "PX-42F CAS"},
+            {"Built", PX_UI_BUTTON, 0, NULL, NULL, 0, NULL, 0, 0, 0, __DATE__},
+            {"Giac", PX_UI_BUTTON, 0, NULL, NULL, 0, NULL, 0, 0, 0, "2.1.0, GPL3"},
+            {"libtommath", PX_UI_BUTTON, 0, NULL, NULL, 0, NULL, 0, 0, 0, "public domain"},
+            {"Credits", PX_UI_BUTTON, 0, NULL, NULL, 0, NULL, 0, 0, 0, "ENTER"},
+    };
+    struct {
+        px_ui_field_t *fields;
+        int count;
+    } pages[PAGES] = {{everyday, 11}, {limits, 7}, {info, 5}};
+    ui_port_t port = cas_ui; /* a settings screen: F6 is BACK, as the PX's settings' */
+    port.leave = "BACK";
+    int r;
+    while (true) {
+        px_ui_form_t form = {"CAS Settings", pages[page].fields, pages[page].count, {"PAGE1", "PAGE2", "INFO"},
+                             NULL, NULL, selected[page]};
+        swallow_key(); /* the key that opened it, turned the page, or closed Credits */
+        r = ui_form(&port, &form);
+        selected[page] = form.selected;
+        m.epsilon = epsilon_values[eps];
+        m.probability = probability_values[prob];
+        giac_bridge_set_modes(&m);
+        math_display = math != 0;
+        if (r >= 0 && r < PAGES)
+            page = r;
+        else if (r == PX_UI_ENTER && page == 2 && form.selected == 4)
+            credits(&port);
+        else if (r != PX_UI_ENTER)
+            break;
+    }
+    return r != PX_UI_QUIT;
 }
 
 /* One key: false when it's time to go back to the PX. */
@@ -276,82 +974,251 @@ static bool on_key(uint8_t row, uint8_t col) {
         shift = !was_shift;
         return true;
     }
+    if (code == HPK_RUN && !was_shift) { /* R/S: as a decimal (in ALPHA too, where it was "?") */
+        if (line_len > 0 || history_count > 0) /* an empty line: the last answer */
+            evaluate(line_len > 0 ? line : "ANS", true);
+        clear_line();
+        return true;
+    }
+    if (clearing) { /* CLEAR's menu: its keys, or any other closes it */
+        clearing = false;
+        int soft = row == 0 ? col : row == 7 && col == 0 ? 5 : -1;
+        if (soft == 0 || soft == 1)
+            clear_what(soft == 0);
+        if (soft >= 0 || code == HPK_EXIT)
+            return true;
+    }
+    if (code == HPK_CHS && !was_shift && !alpha) {
+        change_sign();
+        return true;
+    }
+    if (alpha) {
+        alpha_state_t st = {(uint8_t) alpha, was_shift, ALPHA_MENU_PAGE1, false, 0, false};
+        alpha_key_t k = alpha_key(row, col, &st);
+        if (k.kind == ALPHA_KEY_NEXT_MODE) {
+            next_mode();
+            return true;
+        }
+        if (k.kind == ALPHA_KEY_CHAR) {
+            type(alpha_text(k.value));
+            return true;
+        }
+        /* SHIFT then the top row, ENTER, BSP, EXIT, the arrows: as out of
+         * ALPHA (alpha_key() leaves the top row with SHIFT to the menu). */
+    }
+    if (code == HPK_ADD && was_shift) { /* CATALOG, as on the HP-42S */
+        bool quit;
+        const char *text = catalog_run(&cas_ui, &quit);
+        if (quit)
+            return false;
+        if (text != NULL)
+            type(text);
+        return true;
+    }
+    if (code == HPK_EXIT && line_len == 0 && menu != 0) {
+        menu = 0;
+        return true;
+    }
     if (code == HPK_EXIT) {
         if (line_len == 0)
-            return false;
-        line_len = 0;
-        line[0] = 0;
-        recall = -1;
+            return !ask_quit();
+        clear_line();
         return true;
     }
     if (code == HPK_ENTER) {
         if (was_shift)
-            alpha = !alpha;
+            next_mode();
         else if (line_len > 0) {
-            evaluate(line);
-            line_len = 0;
-            line[0] = 0;
-            recall = -1;
+            evaluate(line, false);
+            clear_line();
         }
         return true;
     }
-    if (code == HPK_BSP) {
-        if (was_shift)
-            line_len = 0;
-        else if (line_len > 0)
-            line_len--;
-        line[line_len] = 0;
+    if (code == HPK_RDN && !was_shift && !alpha) { /* R↓: the stack's last answer dropped */
+        drop(1);
         return true;
     }
-    if (code == HPK_UP || code == HPK_DOWN) { /* an earlier line, to change and evaluate again */
+    if (code == HPK_BSP && was_shift) { /* CLEAR: the line, or on an empty one CLEAR's menu */
+        clearing = line_len == 0;
+        clear_line();
+        return true;
+    }
+    if (code == HPK_CHS && was_shift) /* MODES */
+        return settings();
+    if (code == HPK_BSP) {
+        delete_before(1);
+        return true;
+    }
+    if (code == HPK_SWAP && was_shift) { /* LASTx: the last answer */
+        if (history_count > 0 && history[history_count - 1].out != NULL)
+            type(history[history_count - 1].out);
+        return true;
+    }
+    /* SHIFT then ▼: the name at the cursor completed. */
+    if (code == HPK_DOWN && was_shift)
+        return complete_name();
+    /* SHIFT then ▲, and ▲ on an empty line: an earlier line brought back,
+     * to change and evaluate again (SHIFT then ▲ again: the one before). */
+    if (code == HPK_UP && (was_shift || line_len == 0)) {
         if (history_count == 0)
             return true;
-        recall = code == HPK_UP ? (recall < 0 ? history_count - 1 : recall > 0 ? recall - 1 : 0)
-                                : (recall < 0 ? -1 : recall + 1 < history_count ? recall + 1 : -1);
-        line_len = 0;
-        line[0] = 0;
-        if (recall >= 0)
-            type(history[recall].in);
+        int back = recall < 0 || line_len == 0 ? history_count - 1 : recall > 0 ? recall - 1 : 0;
+        clear_line();
+        recall = back;
+        type(history[recall].in);
         return true;
     }
-    if (alpha) {
-        char c = alpha_key_matrix[row][col];
-        if (c != 0) {
-            char s[2] = {c >= 'A' && c <= 'Z' && !was_shift ? (char) (c - 'A' + 'a') : c, 0};
-            type(s);
-            return true;
-        }
+    /* ▲ ▼: the cursor back and forward, round from one end to the other
+     * (the quick way to the start or the end); held, they repeat. */
+    if (code == HPK_UP || code == HPK_DOWN) {
+        cursor = code == HPK_UP ? (cursor > 0 ? cursor - 1 : line_len) : (cursor < line_len ? cursor + 1 : 0);
+        repeat_arrow = true;
+        return true;
     }
     /* The top row: R0 and XEQ (R7 C0), F1-F6. */
     int soft = row == 0 ? col : row == 7 && col == 0 ? 5 : -1;
     if (soft >= 0) {
-        type((was_shift ? soft_shift : soft_plain)[soft].text);
+        shift = was_shift;
+        const soft_t *k = &top_row()[soft];
+        shift = false;
+        if (k->text == NULL) /* MORE; with SHIFT (not in ALPHA, where SHIFT is the menu's) back */
+            menu = (menu + (was_shift && !alpha ? MENUS - 1 : 1)) % MENUS;
+        else
+            type_operator(k->text);
         return true;
     }
     const char *text = key_text(code, was_shift);
     if (text != NULL)
-        type(text);
+        type_operator(text);
     return true;
 }
 
-/* A line from the USB console: evaluated as if typed (testing). */
-static bool console_line(void) {
-    static char buf[LINE_MAX + 1];
-    static int n;
+/* The USB console (console.h): its characters, a line typed there
+ * evaluated as if on the keys; a terminal opening it gets the banner. */
+static void console_write(const char *text) {
+    fputs(text, stdout);
+    fflush(stdout);
+}
+
+static bool console_poll(void) {
+    static bool connected;
+    bool now = stdio_usb_connected();
+    if (now && !connected)
+        console_banner();
+    connected = now;
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
-        if (c == '\r' || c == '\n') {
-            if (n == 0)
-                continue;
-            buf[n] = 0;
-            n = 0;
-            evaluate(buf);
+        const char *in = console_feed(c);
+        if (in != NULL) {
+            evaluate_from(in, false, true);
             return true;
         }
-        if (c >= 32 && n < LINE_MAX)
-            buf[n++] = (char) c;
     }
     return false;
+}
+
+/* ===================== the session ===================== */
+
+/* Two slots at the CAS's flash's end (flash_layout.h), written in turn: a
+ * power cut while one is written leaves the other. Saved when the CAS is
+ * left (the stack and definitions change all the time, and the flash has
+ * no wear levelling), read at the start. */
+#define SLOT_SIZE (FLASH_CAS_SESSION_SIZE / 2)
+static uint32_t session_seq;
+
+static const uint8_t *slot(int i) {
+    return (const uint8_t *) (XIP_BASE + FLASH_CAS_SESSION_OFFSET + (uint32_t) i * SLOT_SIZE);
+}
+
+typedef struct {
+    uint32_t offset;
+    const uint8_t *data;
+    size_t len;
+} flash_job_t;
+
+static void flash_job(void *param) {
+    const flash_job_t *j = param;
+    flash_range_erase(j->offset, SLOT_SIZE);
+    flash_range_program(j->offset, j->data, j->len);
+}
+
+static void session_save(void) {
+    static session_t s;
+    memset(&s, 0, sizeof(s));
+    s.seq = session_seq + 1;
+    giac_bridge_get_modes(&s.modes);
+    s.math_display = math_display;
+    for (int i = 0; i < def_count; i++)
+        s.defs[s.def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
+    for (int i = 0; i < history_count; i++)
+        if (history[i].in != NULL && history[i].out != NULL) {
+            s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
+            s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
+        }
+    /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
+     * stack entries then. */
+    static const size_t sizes[] = {SLOT_SIZE, 16 * 1024, 4 * 1024};
+    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
+        uint8_t *buf = malloc(sizes[k]);
+        if (buf == NULL)
+            continue;
+        size_t n = session_pack(&s, buf, sizes[k]);
+        if (n > 0) {
+            draw("Saving...");
+            size_t len = (n + FLASH_PAGE_SIZE - 1) & ~(size_t) (FLASH_PAGE_SIZE - 1);
+            memset(buf + n, 0xFF, len - n);
+            flash_job_t j = {FLASH_CAS_SESSION_OFFSET + (s.seq % 2) * SLOT_SIZE, buf, len};
+            if (flash_safe_execute(flash_job, &j, 2000) == PICO_OK)
+                session_seq = s.seq;
+        }
+        free(buf);
+        return;
+    }
+}
+
+/* A text from the slot, 0-terminated (malloc'd). */
+static char *text_copy(session_text_t t) {
+    char *p = malloc((size_t) t.len + 1);
+    if (p != NULL) {
+        memcpy(p, t.text, (size_t) t.len);
+        p[t.len] = 0;
+    }
+    return p;
+}
+
+static void session_load(void) {
+    static session_t a, b;
+    giac_modes_t now;
+    giac_bridge_get_modes(&now);
+    bool ok_a = session_unpack(slot(0), SLOT_SIZE, &now, &a), ok_b = session_unpack(slot(1), SLOT_SIZE, &now, &b);
+    if (!ok_a && !ok_b)
+        return;
+    const session_t *s = !ok_b || (ok_a && (int32_t) (a.seq - b.seq) > 0) ? &a : &b;
+    session_seq = s->seq;
+    giac_bridge_set_modes(&s->modes);
+    math_display = s->math_display;
+    for (int i = 0; i < s->def_count; i++) { /* stored again, in order */
+        char *text = text_copy(s->defs[i]);
+        if (text == NULL)
+            continue;
+        giac_bridge_eval(text, answer, sizeof(answer));
+        complete_note_line(text);
+        note_definition(text);
+        free(text);
+    }
+    for (int i = 0; i < s->history_count; i++) {
+        char *in = text_copy(s->in[i]), *out = text_copy(s->out[i]);
+        if (in != NULL && out != NULL)
+            history_add(in, out);
+        free(in);
+        free(out);
+    }
+}
+
+/* The battery's reading waits out a tone's sag (battery.c); the CAS has no
+ * sounds. */
+uint64_t speaker_last_tone_us(void) {
+    return 0;
 }
 
 /* ===================== the program ===================== */
@@ -364,15 +1231,18 @@ static uint32_t core1_stack[STACK_WORDS];
 static void cas_loop(void) {
     display_init();
     keyboard_init();
+    console_init(console_write);
+    battery_init();
     draw("Starting Giac...");
     giac_bridge_init();
+    session_load();
     draw(NULL);
 
     /* The EXIT press that may still be down from starting it: let go first. */
     uint8_t row, col;
     while (keyboard_scan(&row, &col))
         sleep_ms(10);
-    uint64_t last_key = time_us_64();
+    last_key = time_us_64();
     while (true) {
         bool changed = false;
         if (next_key(&row, &col)) {
@@ -381,7 +1251,7 @@ static void cas_loop(void) {
                 leave();
             changed = true;
         }
-        if (console_line())
+        if (console_poll())
             changed = true;
         if (changed)
             draw(NULL);
@@ -393,6 +1263,7 @@ static void cas_loop(void) {
 
 int main(void) {
     stdio_init_all(); /* the USB console: testing, and picotool's restart */
+    flash_safe_execute_core_init(); /* core 1 parks this core to write the session */
     multicore_launch_core1_with_stack(cas_loop, core1_stack, sizeof(core1_stack));
     while (true)
         __wfe();

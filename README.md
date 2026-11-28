@@ -26,21 +26,79 @@ cmake -S . -B build -G Ninja
 
 ## On the calculator
 
-- The top row: FACTR EXPND SOLVE INT DIFF SIMPL (SHIFT: LIMIT SERIE SUM SUBST
-  EVALF SQRT).
-- Digits and + - x / type themselves. STO `=`, RCL `x`, R↓ `(`, X<>Y `)`,
-  CHS `,`, E `^`, R/S `pi`, SIN COS TAN their functions. With SHIFT: `:=`,
-  `y`, `[`, `]`, `;`, `i`, the inverse functions.
-- SHIFT then ENTER: letters (the keys' printed ones, SHIFT for capitals), and
-  back.
+- The keys do what's printed on them, where Giac has it. The top row is a
+  menu; MORE (the XEQ key, always the last tab) shows the next, SHIFT then
+  MORE the one before, EXIT on an empty line the first:
+  - Σ+ `sum(`, 1/x `1/`, √x `sqrt(`, LOG `log10(`, LN `ln(`; with SHIFT
+    what's printed above them, but Σ- is `ANS`: y^x `^`, x² `^2`, 10^x `10^`, e^x `exp(`;
+  - what no key has printed on it: x ( ) ^ i · , [ ] ; := · = ≠ < > ! (≠ is
+    given to Giac as `!=`; < then = is ≤);
+  - commands: FACTR EXPND SOLVE INT DIFF · SIMPL LIMIT SERIE SUBST EVALF.
+- π (SHIFT R↓) is shown as π and given to Giac as `pi`.
+- Digits and + - × ÷ type themselves, SIN COS TAN their functions (SHIFT:
+  the inverses). STO `=`, CHS the line's sign (`x+1` becomes `-(x+1)` and
+  back; on an empty line `-ANS`), E `e`. With SHIFT: R↓ π, STO (COMPLEX)
+  `i`, 7 (SOLVER) `solve(`, 8 (∫) `int(`, 9 (MATRIX) `[`, × (PROB)
+  `comb(`, 1 (ASSIGN) `:=`. X<>Y types `ANS`, the last answer (`2ANS`, `sin(ANS)`), SHIFT
+  X<>Y (LASTx) the last answer's text itself. RCL
+  and the other SHIFT legends have nothing in Giac and type nothing.
+- SHIFT then +: the catalog, Giac's commands by topic (each shown as an
+  example); ENTER types the command's name.
+- SHIFT then ENTER: the next of # (the keys above), a and A, shown before
+  the line. a and A are ALPHA, the PX-42F's own: each key types the letter
+  printed on it, lower case first (Giac's commands are: `FACTOR` isn't
+  `factor`), then capitals; the top row shows the symbols menu; SHIFT then the top row the menu,
+  whose tabs stay up (SHIFT then MORE the next); SHIFT then a digit, the digit; SHIFT with SIN COS TAN R↓ X<>Y CHS E:
+  ( ) " π < > ^; the dot alone a comma.
+- The status bar shows what answers will be (RAD/DEG/GRD, EXACT or
+  DECIMAL, SCI/ENG, CPLX) and, at the right, the keys' mode ([#] these keys,
+  [a] [A] ALPHA), SHIFT and the battery.
+- The session is kept: the settings, the stack and what's stored with `:=`
+  come back the next time the CAS starts (saved when it's left, in the
+  last 128 KB of its flash; a reflash of either program keeps it).
 - Answers are shown as math: fractions stacked, powers raised, roots,
   |x|, matrices in brackets. One that can't be (an error, a program) or is
   too big for the screen is shown as text.
-- ENTER evaluates, BSP deletes (SHIFT: the line), ▲ ▼ bring back earlier lines.
-- EXIT clears the line; on an empty line, back to Plus42. Held during an
-  evaluation, it stops it.
+- The line has a cursor (a line under its place): ▲ ▼ move it back and
+  forward, round from one end to the other (the quick way to the start or
+  the end); held, they repeat. Typing goes in at the cursor.
+- ENTER evaluates. R/S evaluates as a decimal (`1/3` gives 0.333...); on
+  an empty line, the last answer. BSP deletes the character before the
+  cursor. SHIFT then BSP (CLEAR) clears
+  the line; on an empty line it opens CLEAR's menu: CLST clears the stack,
+  CLV forgets every variable (each asked first, OK CANCEL). R↓ drops the
+  last answer, as a stack's drop.
+- SHIFT then ▼ completes the name before the cursor, from the
+  variables and functions stored with `:=` and every command Giac has
+  (`fac` finds `factor(` and `factorial(`): at once if one fits, else in a
+  list over the history, the line still under it. Typing letters narrows
+  the list, BSP widens it, ▲ ▼ move, ENTER takes the name, EXIT closes it.
+- ▲ on an empty line brings back the last line, SHIFT then ▲ (again) the
+  ones before it, to change and evaluate again.
+- SHIFT then +/- (MODES): CAS Settings, as the HP Prime's, on three pages
+  (tabs PAGE1 PAGE2 INFO). Page 1: Angle Measure,
+  Number Format (standard, scientific, engineering) and Digits, Integers
+  (decimal, hex, octal, binary), Simplify (none, minimum, maximum), Exact,
+  Complex, Use √, Use i (a lone capital I is i then: `56+8I`), Principal,
+  Increasing. Page 2: Recursive Evaluation / Replacement / Function,
+  Epsilon, Probability, Newton, Math Display. Info: the build and the
+  credits (Credits: all of them). For the session: they're back to the
+  next time too (the session).
+- An operator (+ - × ÷ ^ !) first on an empty line works on the last answer:
+  the line shows `ANS*` and Giac gets the answer in its place.
+- EXIT clears the line; on an empty line it asks "Quit CAS?" (OK CANCEL) to go back to
+  Plus42. Held during an evaluation, it stops it.
 
-A line typed on the USB console is evaluated too: `tools/cas_run.py`.
+## From a computer
+
+The CAS's USB serial port is a command line: open it in a terminal
+(`screen /dev/cu.usbmodem*` on a Mac, PuTTY on Windows) and type. Each line
+is evaluated as on the keys and goes on the calculator's stack too; lines
+evaluated on the keys show up there as well. TAB completes the name being
+typed (again: lists them), ← → move the cursor (Home End, Ctrl-A Ctrl-E
+the ends), ↑ ↓ bring back earlier lines, BSP and Ctrl-U delete; π and ≠ can be typed as such. `!HELP` says this; `!COST ON` adds
+each answer's time and memory. `tools/cas_run.py 'expr' ...` sends lines
+from a script.
 
 ## Measured (V1 board, Nov 2026)
 
@@ -57,8 +115,10 @@ back to Plus42, whose Sleep Timer turns it off).
 
 - `cas_main.c`: the screen and keys.
 - `mathview.c`: answers drawn as math, from the text Giac prints.
-  `tests/run.sh [DIR]` tests it on a computer (and draws a gallery of
-  answers as PNGs into DIR).
+- `complete.c`: completing names (▼ on the keys, TAB on the console).
+- `console.c`: the USB console's command line.
+- `tests/run.sh [DIR]` tests those three on a computer (and draws a gallery
+  of answers as math, as PNGs, into DIR).
 - `giac_glue/`: what Giac's NumWorks build expects from its interface and
   platform, and the bridge to it.
 - `giac_patches/`: three small changes to Giac's source, applied by

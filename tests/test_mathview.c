@@ -98,6 +98,7 @@ int main(int argc, char **argv) {
     size_is("x*(x+1)", 50, 12);      /* x(x+1) */
     size_is("list[1,2]", 40, 12);    /* solve()'s list: [1,2] */
     size_is("set[1,2]", 40, 12);     /* {1,2} */
+    size_is("matrix[[1,2],[3,4]]", 38, 27); /* tran(), idn(): as [[1,2],[3,4]] */
     size_is("1/6*x", 18, 25);        /* the fraction, x right after */
     size_is("x^6*order_size(x)", 32, 16); /* O(x^6), the parentheses drawn round the raised 6 */
 

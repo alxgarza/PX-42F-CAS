@@ -13,3 +13,12 @@ cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=
     "$PX_DIR/fonts/font_8x12_data.c" "$PX_DIR/fonts/font_6x8_data.c" \
     -o build/tests/test_mathview
 build/tests/test_mathview "$@"
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I . -I giac_glue tests/test_complete.c complete.c -o build/tests/test_complete
+build/tests/test_complete
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I . -I giac_glue tests/test_console.c console.c complete.c -o build/tests/test_console
+build/tests/test_console
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session
+build/tests/test_session

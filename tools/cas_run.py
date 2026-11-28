@@ -22,8 +22,8 @@ def open_port():
     return fd
 
 
-def ask(fd, expr, timeout):
-    os.write(fd, (expr + "\r").encode())
+def read_until(fd, done, timeout):
+    """What the console writes until done(text) or the timeout: text, ok."""
     out, end = b"", time.time() + timeout
     while time.time() < end:
         r, _, _ = select.select([fd], [], [], 0.1)
@@ -32,9 +32,26 @@ def ask(fd, expr, timeout):
                 out += os.read(fd, 4096)
             except BlockingIOError:
                 pass
-            if b"most" in out and out.rstrip().endswith(b"]"):
-                return out.decode(errors="replace").strip(), True
-    return out.decode(errors="replace").strip(), False
+            text = out.decode(errors="replace").replace("\r\n", "\n")
+            if done(text):
+                return text, True
+    return out.decode(errors="replace").replace("\r\n", "\n"), False
+
+
+def start(fd):
+    """The banner a terminal opening the port gets, then costs on (console.c's
+    !COST ON): each answer ends with its cost line, then the prompt."""
+    read_until(fd, lambda t: False, 0.5)
+    os.write(fd, b"!COST ON\r")
+    read_until(fd, lambda t: "Costs shown." in t and t.endswith("\n> "), 5)
+
+
+def ask(fd, expr, timeout):
+    """expr evaluated: "> expr", the answer, its cost line."""
+    os.write(fd, (expr + "\r").encode())
+    text, ok = read_until(fd, lambda t: "most" in t and t.endswith("]\n> "), timeout)
+    lines = text.split("\n")
+    return "\n".join(["> " + expr] + lines[1:-1]), ok
 
 
 def main():
@@ -46,6 +63,7 @@ def main():
     if args[:1] == ["-f"]:
         args = [l.strip() for l in open(args[1]) if l.strip() and not l.startswith("#")]
     fd = open_port()
+    start(fd)
     for expr in args:
         text, ok = ask(fd, expr, timeout)
         print(text if ok else text + f"\n!! no answer in {timeout:.0f} s")

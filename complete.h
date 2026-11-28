@@ -1,0 +1,31 @@
+#ifndef COMPLETE_H
+#define COMPLETE_H
+
+#include <stdbool.h>
+
+/* Completing the name being typed (▼ at a name, as PX-BASIC's TAB):
+ * the variables and functions stored with := this session first, then
+ * Giac's commands (giac_bridge_name()), each list in its own order. No
+ * hardware here: tests/test_complete.c runs it on a computer. */
+
+typedef struct {
+    const char *name;
+    bool call; /* a function: "(" goes after it */
+} completion_t;
+
+/* What starts with prefix (case not counted: FAC finds factor), up to max:
+ * how many there are in all (more than max: only max written). */
+int complete_find(const char *prefix, completion_t *out, int max);
+
+/* The line stores something (x:=5, f(x):=x^2): its name into name (size
+ * bytes, a longer one isn't), and whether it's a function. */
+bool complete_definition(const char *line, char *name, int size, bool *call);
+
+/* A line evaluated: the name before its := remembered (f(x):=x^2 is the
+ * function f). */
+void complete_note_line(const char *line);
+
+/* rm_all_vars(): the names remembered forgotten. */
+void complete_forget(void);
+
+#endif

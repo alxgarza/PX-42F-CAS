@@ -16,6 +16,36 @@ void giac_bridge_init(void);
  * as text into out (cut at size - 1: very long answers). Its time in ms. */
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
 
+/* Giac's settings for the session (SHIFT then MODES), as the HP Prime's
+ * CAS Settings name them. */
+typedef struct {
+    int angle;        /* 0 radians, 1 degrees, 2 grads (angle_mode) */
+    int format;       /* numbers: 0 standard, 1 scientific, 2 engineering (scientific_format) */
+    int digits;       /* the decimals' significant digits (decimal_digits) */
+    int integers;     /* 0 decimal, 1 hex, 2 octal, 3 binary (integer_format 10 16 8 2) */
+    int simplify;     /* 0 none, 1 minimum (regroup), 2 maximum (simplify): autosimplify */
+    int exact;        /* not approx_mode */
+    int complex;      /* complex_variables: variables may be complex */
+    int sqrt;         /* withsqrt: quadratics factored with square roots */
+    int use_i;        /* complex_mode: i in answers (factoring, roots) */
+    int principal;    /* not all_trig_sol: trig equations' principal solution */
+    int increasing;   /* increasing_power: polynomials lowest power first */
+    int rec_eval;     /* eval_level */
+    int rec_replace;  /* prog_eval_level_val */
+    int rec_function; /* MAX_RECURSION_LEVEL */
+    double epsilon;   /* below it, a number counts as 0 (epsilon) */
+    double probability; /* a probabilistic answer's chance of being wrong (proba_epsilon) */
+    int newton;       /* Newton's method's steps (NEWTON_DEFAULT_ITERATION) */
+} giac_modes_t;
+void giac_bridge_get_modes(giac_modes_t *m);
+void giac_bridge_set_modes(const giac_modes_t *m);
+
+/* Giac's command names, sorted as strcmp() sorts them (its lexer's own
+ * table, in flash, less the aliases -- factoriser is factor in French --
+ * and the capitalized inert forms, Factor): the count, and the i-th. */
+int giac_bridge_name_count(void);
+const char *giac_bridge_name(int i);
+
 /* The heap: in use now, and the most it has been, in bytes. */
 void giac_bridge_heap(uint32_t *in_use, uint32_t *peak);
 

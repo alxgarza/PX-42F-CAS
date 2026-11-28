@@ -70,12 +70,20 @@ target_compile_options(cas_tommath PRIVATE -Os -w -ffunction-sections -fdata-sec
 
 add_executable(PX-42F-CAS
         cas_main.c
+        catalog.c
         mathview.c
         giac_glue/giac_bridge.cpp
         giac_glue/khicas_stubs.cc
         giac_glue/platform_stubs.c
+        complete.c
+        session.c
+        ${PX_DIR}/battery.c
+        ${PX_DIR}/icons.c
+        console.c
         ${PX_DIR}/display.c
         ${PX_DIR}/display_draw.c
+        ${PX_DIR}/ui.c
+        ${PX_DIR}/alphakeys.c
         ${PX_DIR}/keyboard.c
         ${PX_DIR}/cpuclock.c
         ${PX_DIR}/fonts/font_8x12_data.c
@@ -87,7 +95,7 @@ target_include_directories(PX-42F-CAS PRIVATE ${PX_DIR} ${PX_DIR}/fonts ${GIAC_I
 target_compile_definitions(PX-42F-CAS PRIVATE PX_CAS_PROGRAM=1 PICO_MALLOC_PANIC=0)
 set_source_files_properties(giac_glue/giac_bridge.cpp giac_glue/khicas_stubs.cc PROPERTIES
         COMPILE_DEFINITIONS "${GIAC_DEFS}" COMPILE_OPTIONS "-fno-exceptions;-fno-threadsafe-statics")
-target_link_libraries(PX-42F-CAS cas_giac cas_tommath pico_stdlib pico_multicore hardware_spi hardware_watchdog)
+target_link_libraries(PX-42F-CAS cas_giac cas_tommath pico_stdlib pico_multicore pico_flash hardware_flash hardware_adc hardware_spi hardware_watchdog)
 target_link_options(PX-42F-CAS PRIVATE -Wl,--gc-sections -Wl,--print-memory-usage)
 
 # Its flash is 11 MB to the end, not from 0.

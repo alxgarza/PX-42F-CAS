@@ -135,9 +135,10 @@ static int primary(parser_t *ps) {
         while (is_alpha(*p) || is_digit(*p))
             p++;
         ps->p = p;
-        /* Giac's list[...] (solve's answers) is a list; its set[...] one
-         * in braces. */
-        bool list = p - s == 4 && memcmp(s, "list", 4) == 0, set = p - s == 3 && memcmp(s, "set", 3) == 0;
+        /* Giac's list[...] (solve's answers) and matrix[...] (tran, idn)
+         * are lists; its set[...] one in braces. */
+        bool list = (p - s == 4 && memcmp(s, "list", 4) == 0) || (p - s == 6 && memcmp(s, "matrix", 6) == 0),
+             set = p - s == 3 && memcmp(s, "set", 3) == 0;
         if ((list || set) && eat(ps, "[")) {
             n = new_node(ps, K_LIST);
             if (n < 0)
