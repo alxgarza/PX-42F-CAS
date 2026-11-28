@@ -74,6 +74,7 @@
   <li><a href="#graphs">Graphs</a></li>
   <li><a href="#console">Using the CAS from a computer</a></li>
   <li><a href="#keys">Every key at a glance</a></li>
+  <li><a href="#install">Installing and updating</a></li>
 </ol>
 </nav>
 
@@ -170,7 +171,7 @@
   <tr><td><kbd>ENTER</kbd></td><td>takes the name</td></tr>
   <tr><td><kbd>EXIT</kbd></td><td>closes the list, keeping what you typed</td></tr>
 </table>
-<p>The bottom row reminds you: <em>ENTER:select ↑↓:move ←:backspace EXIT:cancel</em>.</p>
+<p>The bottom row reminds you: <em>ENTER:select ↑↓:move ←:del EXIT:cancel</em>.</p>
 <p>The names come from what you've stored with <code>:=</code> (first) and from every command Giac knows. Upper and lower case don't matter: <code>fac</code> and <code>FAC</code> both find <code>factor</code> and <code>factorial</code>. Giac's French names (<code>factoriser</code>, <code>resoudre</code>...) still work when typed, but aren't offered.</p>
 
 <h2 id="evaluate">8. Evaluating</h2>
@@ -303,6 +304,52 @@
   <tr><td><kbd>R/S</kbd></td><td>evaluate as a decimal</td><td>PLOT: graph the line, or X</td></tr>
   <tr><td><kbd>EXIT</kbd></td><td>clear the line, then the first menu; held, stop an evaluation</td><td>Quit CAS?</td></tr>
 </table>
+
+<h2 id="install">18. Installing and updating</h2>
+<p>The PX-42F's software is two programs, each a <code>.uf2</code> file, in different parts of its flash:</p>
+<table>
+  <tr><th>File</th><th>What it is</th><th>Where</th></tr>
+  <tr><td><code>PX-42F-Plus.uf2</code></td><td>The firmware: Plus42, the settings, the apps, everything the calculator does on its own.</td><td>0 to 4 MB</td></tr>
+  <tr><td><code>PX-42F-CAS.uf2</code></td><td>The CAS. Optional: the firmware starts it from its icon.</td><td>11 to 16 MB</td></tr>
+</table>
+<p class="note">The firmware is all a PX-42F needs. Without the CAS, everything else works the same: its part of the flash stays empty, and its icon on the home screen says <em>The CAS isn't installed</em>. The CAS can be added any time later. The CAS alone, without the firmware, never starts: the firmware is what the calculator runs when it's turned on.</p>
+
+<h3>Step 1: the update mode</h3>
+<p>Connect the PX-42F to the computer with a USB cable, and put it in its update mode (the RP2350's <em>BOOTSEL</em> mode). A drive named <strong>RP2350</strong> appears on the computer.</p>
+<ul>
+  <li><strong>A new board</strong> (nothing in its flash) is in update mode by itself as soon as it's connected.</li>
+  <li><strong>A PX-42F with firmware:</strong> Settings → USB Drive → <strong>Update Firmware</strong>.</li>
+  <li><strong>If that's not possible</strong> (the firmware doesn't start): hold the <strong>BOOT</strong> button on the board and press <strong>RESET</strong>.</li>
+</ul>
+
+<h3>Step 2: copying the files</h3>
+<p>Drag the files onto the RP2350 drive, <strong>the CAS first, then the firmware</strong>:</p>
+<ol>
+  <li>Copy <code>PX-42F-CAS.uf2</code> (skip it for the firmware alone). When the copy ends, the PX-42F restarts: a new board comes straight back to the update mode, since it has no firmware yet; one with firmware starts it, so put it in the update mode again (step 1).</li>
+  <li>Copy <code>PX-42F-Plus.uf2</code>. When the copy ends, the PX-42F restarts into Plus42.</li>
+</ol>
+<p>Or with <a href="https://github.com/raspberrypi/picotool">picotool</a>, from a terminal, in one go:</p>
+<pre><code>picotool load PX-42F-CAS.uf2
+picotool load -x PX-42F-Plus.uf2</code></pre>
+<p>The whole flash takes a minute or two.</p>
+
+<h3>Step 3: the first start</h3>
+<ul>
+  <li>The firmware finds the drive blank and formats it, and writes its sounds and fonts there.</li>
+  <li>Plus42 starts with an empty memory, and the <strong>Hello</strong> screen waits for a key.</li>
+  <li>Set the date and time: Settings → Date &amp; Time. (A V1.1 board's clock chip keeps it from then on.)</li>
+  <li>The <strong>CAS</strong> icon starts the CAS, with an empty session.</li>
+  <li>Apps and games: Settings → USB Drive → Connect to PC, and copy their <code>.bin</code> files into <code>/BIN/APPS</code> or <code>/BIN/GAMES</code> on the drive.</li>
+</ul>
+
+<h3>Updating later</h3>
+<p>Each program can be updated by itself, the same way (update mode, then the one file).</p>
+<table>
+  <tr><th>Updating</th><th>Keeps</th><th>Clears</th></tr>
+  <tr><td>the firmware</td><td>the drive (programs, files, sounds, fonts), the settings, the CAS and its session</td><td>Plus42's memory (on purpose: a firmware update starts Plus42 afresh), and the time on a board without the clock chip</td></tr>
+  <tr><td>the CAS</td><td>everything: Plus42's memory, the drive, the CAS's session</td><td>nothing</td></tr>
+</table>
+<p class="note">Before a firmware update, save Plus42's memory if you want it back: Settings → Plus42 → States → SAVE, or export programs to the drive.</p>
 
 <footer>
   PX-42F CAS: designed by Alex Garza for the PX-42F. Giac 2.1.0 by Bernard Parisse (Institut Fourier, Université Grenoble Alpes), GNU GPL version 3. libtommath by Tom St Denis, public domain.

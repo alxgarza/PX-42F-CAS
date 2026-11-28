@@ -707,15 +707,20 @@ static void draw(const char *status) {
     if (pick.on || browse.on) {
         /* No tabs: the top row types letters while the list is up (a USE
          * tab on F1 typed an "a"); what the keys do instead. */
-        /* The picker's in the user's words, 41 characters: its parts 1 px
-         * apart past the font's own gap, where spaces wouldn't fit. */
-        static const char *const pick_hint[] = {"ENTER:select", "\x5e\x0e:move", "\x10:backspace", "EXIT:cancel"};
+        /* Four parts (the picker's in the user's words), spread evenly
+         * across the row: the room left shared out between and around them. */
+        static const char *const pick_hint[] = {"ENTER:select", "\x5e\x0e:move", "\x10:del", "EXIT:cancel"};
         static const char *const browse_hint[] = {"ENTER:edit", "\rENTER:answer", "\x10:drop", "+:mark"};
         const char *const *hint = pick.on ? pick_hint : browse_hint;
         display_fill_rect(0, TABS_Y, DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1, true);
-        int x = 0;
+        int used = 0;
         for (int i = 0; i < 4; i++)
-            x = display_draw_string(&font_6x8, hint[i], (uint8_t) x, TABS_Y + 2, 0xFF) + (pick.on ? 1 : 6);
+            used += (int) strlen(hint[i]) * font_6x8.advance;
+        int x = 0, room = DISPLAY_WIDTH - used;
+        for (int i = 0; i < 4; i++) {
+            x += room * (i + 1) / 5 - room * i / 5; /* the gap before this part */
+            x = display_draw_string(&font_6x8, hint[i], (uint8_t) x, TABS_Y + 2, 0xFF);
+        }
     } else {
         const soft_t *soft = top_row();
         const char *tabs[6];

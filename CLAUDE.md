@@ -115,8 +115,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   names skipped -- those are functions of their own, nothing marks them, so `french[]` in the bridge lists 81 by hand
   from `static_lexer.h`: check it after a Giac update); one at once, several in the picker (`complete_name()`, 300 at most): drawn over the history by `draw()` while
   `pick.on`, the line under it; letters (every lettered key, `alpha_key()`, whatever the mode) narrow it, BSP widens
-  it, ENTER takes, EXIT keeps what's typed. No tabs while it's up, a hint line instead ("ENTER:select ↑↓:move ←:backspace EXIT:cancel", the user's words: 41
-  characters, its parts 1 px apart where spaces wouldn't fit): the top row types a-f
+  it, ENTER takes, EXIT keeps what's typed. No tabs while it's up, a hint line instead ("ENTER:select ↑↓:move ←:del EXIT:cancel", the user's words, its parts
+  spread evenly across the row): the top row types a-f
   there (a USE tab on F1 typed "a", the user found). Before the cursor, plain ▼ completed only right after a letter (after taking `sign(` and ← its `(`, it went to the history).
 - The status bar (`draw_status()`, 12 px, as the PX's): angle, EXACT/DECIMAL, SCI/ENG, CPLX at the left; the keys' mode
   [#] [a] [A] (moved there from before the line, the user's choice), SHIFT's ↵ and the battery (`battery.c`,
