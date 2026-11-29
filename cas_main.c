@@ -38,7 +38,6 @@
 #include "pico/stdio_usb.h"
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
-#include "hardware/flash.h"
 #include "hardware/structs/scb.h"
 #include "hardware/watchdog.h"
 
@@ -51,7 +50,6 @@
 #include "console.h"
 #include "display.h"
 #include "display_fb.h"
-#include "flash_layout.h"
 #include "font_6x8.h"
 #include "font_8x12.h"
 #include "giac_bridge.h"
@@ -61,9 +59,9 @@
 #include "keymap.h"
 #include "line.h"
 #include "session.h"
+#include "session_store.h"
 #include "tusb.h"
 #include "mathview.h"
-#include "pngwrite.h"
 #include "px_draw.h"
 #include "settings.h"
 
@@ -116,8 +114,6 @@ static uint32_t stack_used(void) {
 /* ===================== leaving ===================== */
 
 static void session_save(bool ask_giac);
-static void hold_value(const char *line);
-static void forget_held(void);
 
 /* Leaving because the Sleep Timer ran out (or the battery is empty): the
  * PX turns the calculator off, and ON comes back here (cas.h). */
@@ -186,10 +182,16 @@ static void history_add(const char *in, const char *out) {
 #define HIST_TOP   (STATUS_H + 1)       /* the history's first row */
 #define TABS_Y     110                  /* the PX's menus' (ui.h UI_TABS_Y): the bottom 12 rows */
 
+/* How many lines s takes, wrapped at COLS. */
+static int text_lines(const char *s) {
+    int len = (int) strlen(s);
+    return len == 0 ? 1 : (len + COLS - 1) / COLS;
+}
+
 /* Lines of text wrapped at COLS, from the last back: the k-th from the
  * end of s (0 = the last), or false if s has fewer. */
 static bool wrapped_line(const char *s, int k, char *buf) {
-    int len = (int) strlen(s), lines = len == 0 ? 1 : (len + COLS - 1) / COLS;
+    int len = (int) strlen(s), lines = text_lines(s);
     if (k >= lines)
         return false;
     int i = lines - 1 - k, n = len - i * COLS < COLS ? len - i * COLS : COLS;
@@ -207,10 +209,6 @@ static struct {
     int sel;
 } browse;
 
-static int text_lines(const char *s) {
-    int len = (int) strlen(s);
-    return len == 0 ? 1 : (len + COLS - 1) / COLS;
-}
 
 /* An entry's answer: as math (*w wide, *h rows), or false: as text. */
 static bool answer_as_math(int e, int *w, int *h) {
@@ -385,20 +383,20 @@ static uint64_t repeat_at;
 /* Keys from the console's !KEYS (testing, the manual's and the website's
  * screenshots): pressed in turn by whatever reads keys next, the screen's
  * own loops included; SHOT among them saves the screen to the console as
- * it is then (console_screenshot()). */
+ * it is then (screenshot()). */
 #define INJECT_MAX 256
 #define INJECT_SHOT 0xFF
 static uint8_t inject_row[INJECT_MAX], inject_col[INJECT_MAX];
 static int inject_n, inject_i;
 
-static void console_screenshot(void);
+static void screenshot(void);
 
 /* An injected key, or false: SHOTs on the way taken. */
 static bool injected_key(uint8_t *row, uint8_t *col) {
     while (inject_i < inject_n) {
         int i = inject_i++;
         if (inject_row[i] == INJECT_SHOT) {
-            console_screenshot();
+            screenshot();
             continue;
         }
         *row = inject_row[i];
@@ -806,7 +804,7 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
     if (ok)
-        hold_value(in);
+        session_store_hold_value(in, answer, sizeof(answer));
 }
 
 static bool plot_command(const char *in);
@@ -856,7 +854,7 @@ static void clear_what(bool stack) {
         char out[64];
         giac_bridge_eval("rm_all_vars()", out, sizeof(out));
         complete_forget();
-        forget_held();
+        session_store_forget();
     }
 }
 
@@ -1110,6 +1108,7 @@ static bool settings(void) {
 /* One key: false when it's time to go back to the PX. */
 static bool on_key(uint8_t row, uint8_t col) {
     int code = key_matrix[row][col];
+    int soft = row == 0 ? col : row == 7 && col == 0 ? 5 : -1; /* the top row's: R0 and XEQ (R7 C0), F1-F6 */
     bool was_shift = shift;
     shift = false;
     if (code == HPK_SHIFT) {
@@ -1126,7 +1125,6 @@ static bool on_key(uint8_t row, uint8_t col) {
     }
     if (clearing) { /* CLEAR's menu: its keys, or any other closes it */
         clearing = false;
-        int soft = row == 0 ? col : row == 7 && col == 0 ? 5 : -1;
         if (soft == 0 || soft == 1)
             clear_what(soft == 0);
         if (soft >= 0 || code == HPK_EXIT)
@@ -1226,8 +1224,7 @@ static bool on_key(uint8_t row, uint8_t col) {
         repeat_arrow = true;
         return true;
     }
-    /* The top row: R0 and XEQ (R7 C0), F1-F6. */
-    int soft = row == 0 ? col : row == 7 && col == 0 ? 5 : -1;
+    /* The top row. */
     if (soft >= 0) {
         shift = was_shift;
         const soft_t *k = &top_row()[soft];
@@ -1301,54 +1298,10 @@ static void console_keys(const char *names) {
     printf("> ");
 }
 
-/* The screen to the console as a PNG in base64 between SCREENSHOT BEGIN
- * and END, as the PX's !SCREENSHOT. */
-typedef struct {
-    uint8_t pending[3];
-    int pending_len;
-    char line[80];
-    int line_len;
-} base64_t;
-
-static void base64_group(base64_t *b) {
-    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    uint32_t v = (uint32_t) b->pending[0] << 16 | (uint32_t) b->pending[1] << 8 | b->pending[2];
-    for (int i = 0; i < 4; i++)
-        b->line[b->line_len++] = i <= b->pending_len ? digits[(v >> (18 - 6 * i)) & 63] : '=';
-    b->pending_len = 0;
-    memset(b->pending, 0, sizeof(b->pending));
-}
-
-static void base64_line(base64_t *b) {
-    b->line[b->line_len] = 0;
-    puts(b->line);
-    b->line_len = 0;
-}
-
-static bool base64_write(void *ctx, const uint8_t *data, size_t len) {
-    base64_t *b = (base64_t *) ctx;
-    for (size_t i = 0; i < len; i++) {
-        b->pending[b->pending_len++] = data[i];
-        if (b->pending_len == 3) {
-            base64_group(b);
-            if (b->line_len == 76)
-                base64_line(b);
-        }
-    }
-    return true;
-}
-
-static void console_screenshot(void) {
-    static base64_t b;
-    memset(&b, 0, sizeof(b));
-    puts("SCREENSHOT BEGIN");
-    png_write_1bit((const uint8_t *) display_fb, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_STRIDE, base64_write, &b);
-    if (b.pending_len > 0)
-        base64_group(&b);
-    if (b.line_len > 0)
-        base64_line(&b);
-    puts("SCREENSHOT END");
-    fflush(stdout);
+/* The screen to the console (console_screenshot()): !SCREENSHOT, and
+ * SHOT among !KEYS. */
+static void screenshot(void) {
+    console_screenshot((const uint8_t *) display_fb, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_STRIDE);
 }
 
 static bool console_poll(void) {
@@ -1361,7 +1314,7 @@ static bool console_poll(void) {
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         const char *in = console_feed(c);
         if (in != NULL && strcmp(in, "!SCREENSHOT") == 0) { /* as the PX's: the PX's tools/screenshot.py reads it */
-            console_screenshot();
+            screenshot();
             printf("> ");
             return false;
         }
@@ -1491,14 +1444,6 @@ static const px_api_t cas_px = {
 };
 const px_api_t *px = &cas_px;
 
-static bool graph_giac_set(int i, const char *text) {
-    return giac_bridge_fn_set(i, text);
-}
-
-static double graph_giac_at(int i, double x) {
-    return giac_bridge_fn_at(i, x);
-}
-
 /* The curves graphed: a list's items ([sin(x),cos(x)]) each one, as many
  * as GRAPH_MAX; what STO brought back goes on the stack. False when it's
  * time to turn off. */
@@ -1535,7 +1480,7 @@ static bool plot(const char *const *answers, int n) {
     giac_modes_t m;
     giac_bridge_get_modes(&m);
     static char push[64], label[48];
-    graph_t g = {{fn[0], fn[1], fn[2], fn[3]}, count, m.angle == 1, m.angle == 2, graph_giac_set, graph_giac_at,
+    graph_t g = {{fn[0], fn[1], fn[2], fn[3]}, count, m.angle == 1, m.angle == 2, giac_bridge_fn_set, giac_bridge_fn_at,
                  push, label, sizeof(push), sizeof(label)};
     api_keys_down = keyboard_held(); /* the key that asked isn't a press for the graph */
     int r = graph_run(&g);
@@ -1622,147 +1567,27 @@ static bool plot_command(const char *in) {
 
 /* ===================== the session ===================== */
 
-/* Two slots at the CAS's flash's end (flash_layout.h), written in turn: a
- * power cut while one is written leaves the other. Saved when the CAS is
- * left (the stack and definitions change all the time, and the flash has
- * no wear levelling), read at the start. */
-#define SLOT_SIZE (FLASH_CAS_SESSION_SIZE / 2)
-static uint32_t session_seq;
-
-static const uint8_t *slot(int i) {
-    return (const uint8_t *) (XIP_BASE + FLASH_CAS_SESSION_OFFSET + (uint32_t) i * SLOT_SIZE);
-}
-
-typedef struct {
-    uint32_t offset;
-    const uint8_t *data;
-    size_t len;
-} flash_job_t;
-
-static void flash_job(void *param) {
-    const flash_job_t *j = param;
-    flash_range_erase(j->offset, SLOT_SIZE);
-    flash_range_program(j->offset, j->data, j->len);
-}
-
-/* The variables and functions stored this session (complete.h remembers
- * their names) as what they hold now, name:=value (session_definition()):
- * replaying the lines that stored them could give another value (a:=1,
- * b:=a+1, a:=5: b is 2, not 6), or run a long one again. Their texts
- * malloc'd, into defs; how many. */
-static int saved_definitions(char **defs) {
-    int n = 0;
-    for (int i = 0; i < complete_var_count() && n < SESSION_DEFS_MAX; i++) {
-        const char *name = complete_var(i);
-        giac_bridge_value(name, answer, sizeof(answer));
-        size_t size = strlen(name) + strlen(answer) + 4;
-        char *text = malloc(size);
-        if (text != NULL && session_definition(name, answer, text, size))
-            defs[n++] = text;
-        else
-            free(text);
-    }
-    return n;
-}
-
-/* The session read at the start (session_load()): its texts are in flash,
- * in the slot the next save doesn't write. NULL before, or if none. */
+/* The session read at the start (session_load()), NULL if none; and
+ * whether that's done (a save before it would lose it). */
 static const session_t *loaded;
-static bool session_ready; /* loaded (or none was there): a save now loses nothing */
+static bool session_ready;
 
-/* The session saved. ask_giac false when memory has run out (Giac can't be
- * asked what the definitions hold): the definitions as held (hold()), and
- * marked as a restart's. */
-/* What each stored name holds, as saved_definitions() writes it, kept up
- * to date after each line that stores one (hold_value()): what a save
- * has when Giac can't be asked (memory has run out). */
-static char *def_texts[SESSION_DEFS_MAX];
-static int def_text_count;
-
-static void hold(const char *text) {
-    char name[64], other[64];
-    bool call;
-    if (!complete_definition(text, name, sizeof(name), &call))
-        return;
-    for (int i = 0; i < def_text_count; i++)
-        if (complete_definition(def_texts[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
-            free(def_texts[i]);
-            memmove(def_texts + i, def_texts + i + 1, sizeof(def_texts[0]) * (size_t) (def_text_count - i - 1));
-            def_text_count--;
-            break;
-        }
-    if (def_text_count == SESSION_DEFS_MAX) { /* the oldest goes */
-        free(def_texts[0]);
-        memmove(def_texts, def_texts + 1, sizeof(def_texts[0]) * (SESSION_DEFS_MAX - 1));
-        def_text_count--;
-    }
-    if ((def_texts[def_text_count] = copy(text)) != NULL)
-        def_text_count++;
-}
-
-/* The line stored something: what that name holds now, held. */
-static void hold_value(const char *line) {
-    char name[64];
-    bool call;
-    if (!complete_definition(line, name, sizeof(name), &call))
-        return;
-    giac_bridge_value(name, answer, sizeof(answer));
-    size_t size = strlen(name) + strlen(answer) + 4;
-    char *text = malloc(size);
-    if (text != NULL && session_definition(name, answer, text, size))
-        hold(text);
-    free(text);
-}
-
-static void forget_held(void) {
-    while (def_text_count > 0)
-        free(def_texts[--def_text_count]);
-}
-
+/* The session saved (session_store.h): the settings and the stack from
+ * here. ask_giac false when memory has run out: the definitions as held,
+ * and marked as a restart's. */
 static void session_save(bool ask_giac) {
     static session_t s;
     memset(&s, 0, sizeof(s));
-    s.seq = session_seq + 1;
     giac_bridge_get_modes(&s.modes);
     s.math_display = math_display;
     s.axis_mini = graph_axis_mini;
     s.restarted = !ask_giac;
-    char *defs[SESSION_DEFS_MAX];
-    int def_count = ask_giac ? saved_definitions(defs) : 0;
-    for (int i = 0; i < def_count; i++)
-        s.defs[s.def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
-    for (int i = 0; !ask_giac && i < def_text_count; i++)
-        s.defs[s.def_count++] = (session_text_t) {def_texts[i], (int) strlen(def_texts[i])};
     for (int i = 0; i < history_count; i++) {
         s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
         s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
     }
-    /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
-     * stack entries then. With none to spare (memory has run out), the
-     * screen's: drawn again at the start. */
-    draw(ask_giac ? "Saving..." : "Out of memory: restarting");
-    static const size_t sizes[] = {SLOT_SIZE, 16 * 1024, 4 * 1024};
-    uint8_t *buf = NULL;
-    size_t size = 0;
-    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && buf == NULL; k++)
-        buf = malloc(size = sizes[k]);
-    bool screen = buf == NULL;
-    if (screen) {
-        buf = (uint8_t *) display_fb;
-        size = FB_SIZE & ~(size_t) (FLASH_PAGE_SIZE - 1);
-    }
-    size_t n = session_pack(&s, buf, size);
-    if (n > 0) {
-        size_t len = (n + FLASH_PAGE_SIZE - 1) & ~(size_t) (FLASH_PAGE_SIZE - 1);
-        memset(buf + n, 0xFF, len - n);
-        flash_job_t j = {FLASH_CAS_SESSION_OFFSET + (s.seq % 2) * SLOT_SIZE, buf, len};
-        if (flash_safe_execute(flash_job, &j, 2000) == PICO_OK)
-            session_seq = s.seq;
-    }
-    if (!screen)
-        free(buf);
-    for (int i = 0; i < def_count; i++)
-        free(defs[i]);
+    draw(ask_giac ? "Saving..." : "Out of memory: restarting"); /* before: the screen may be the buffer */
+    session_store_save(&s, ask_giac, answer, sizeof(answer));
 }
 
 /* A text from the slot, 0-terminated (malloc'd). */
@@ -1775,16 +1600,14 @@ static char *text_copy(session_text_t t) {
     return p;
 }
 
+/* The session read back: the settings, the definitions stored again (and
+ * held), the stack. */
 static void session_load(void) {
-    static session_t a, b;
     giac_modes_t now;
     giac_bridge_get_modes(&now);
-    bool ok_a = session_unpack(slot(0), SLOT_SIZE, &now, &a), ok_b = session_unpack(slot(1), SLOT_SIZE, &now, &b);
-    if (!ok_a && !ok_b)
+    const session_t *s = loaded = session_store_load(&now);
+    if (s == NULL)
         return;
-    const session_t *s = !ok_b || (ok_a && (int32_t) (a.seq - b.seq) > 0) ? &a : &b;
-    loaded = s;
-    session_seq = s->seq;
     giac_bridge_set_modes(&s->modes);
     math_display = s->math_display;
     graph_axis_mini = s->axis_mini;
@@ -1794,7 +1617,7 @@ static void session_load(void) {
             continue;
         giac_bridge_eval(text, answer, sizeof(answer));
         complete_note_line(text);
-        hold(text);
+        session_store_hold(text);
         free(text);
     }
     for (int i = 0; i < s->history_count; i++) {

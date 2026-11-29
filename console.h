@@ -28,4 +28,10 @@ const char *console_feed(int c);
 void console_answer(const char *in, const char *answer, bool typed_here, uint32_t ms, uint32_t heap_used,
                     uint32_t heap_peak);
 
+/* A 1-bit picture (height rows of stride bytes, the leftmost pixel the
+ * high bit, 1 black) to the terminal as a PNG in base64, between lines
+ * SCREENSHOT BEGIN and END: the PX's !SCREENSHOT (its tools/screenshot.py
+ * reads it, and tools/cas_shots.py). */
+void console_screenshot(const uint8_t *bits, int width, int height, int stride);
+
 #endif

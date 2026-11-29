@@ -17,7 +17,7 @@ cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=
     -I . -I giac_glue tests/test_complete.c complete.c -o build/tests/test_complete
 build/tests/test_complete
 cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I . -I giac_glue tests/test_console.c console.c complete.c -o build/tests/test_console
+    -I . -I giac_glue -I "$PX_DIR" tests/test_console.c console.c complete.c "$PX_DIR/pngwrite.c" -o build/tests/test_console
 build/tests/test_console
 cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session -lm

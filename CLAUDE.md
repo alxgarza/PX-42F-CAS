@@ -79,7 +79,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     top 8 KB while over half the heap is in use. Giac often finishes anyway (`expand((x+y+z+t)^11)`: "Stopped in
     in_eval", then 364, correct: Giac's answer is never replaced). A failed malloc gives up a 12 KB reserve, stops
     Giac and retries; still failing, `giac_bridge_out_of_memory()` (cas_main.c) saves the session without asking
-    Giac (definitions from `hold_value()`, kept current after each `:=` line; packed into the framebuffer when no
+    Giac (definitions from `session_store_hold_value()`, kept current after each `:=` line; packed into the framebuffer when no
     heap is left) marked `restarted`, and restarts into the CAS (CAS_HANDOFF_TO_CAS); the line then says
     "Restarted: memory ran out" until a key. Seen: `^12` (Giac's loops look at the stop late: 40 KB more after it),
     the 8th stored 4096-item list. Stored values too long to print whole (over 4095 characters) aren't saved,
@@ -170,8 +170,9 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   [#] [a] [A] (moved there from before the line, the user's choice), SHIFT's ↵ and the battery (`battery.c`,
   `icons.c` from PX_DIR; `speaker_last_tone_us()` stubbed: no sounds) at the right. The history and the picker start
   under it (`HIST_TOP`).
-- The session (`session.c`, `tests/test_session.c`; `session_save()`/`session_load()` in cas_main.c): the settings by
-  name, the definitions and the stack. Definitions are saved as values, not the lines typed (`saved_definitions()`:
+- The session (`session.c` packs it, `tests/test_session.c`; `session_store.c` the flash slots and the definitions
+  kept; `session_save()`/`session_load()` in cas_main.c build it from the stack and apply it): the settings by
+  name, the definitions and the stack. Definitions are saved as values, not the lines typed (`saved_definitions()` in session_store.c:
   for each name complete.c remembers, `giac_bridge_value()`: `eval(name,1)`, decimals exact (`gen.cc.patch`; answers otherwise show 9 digits), made `name:=value` / `f(x):=body` by
   `session_definition()`; run again at the start, since Giac's state can't be saved; CLV forgets the names). Replaying
   the lines gave wrong values (a:=1, b:=a+1, a:=5 came back with b 6) and re-ran a stopped one at every start. Two 64 KB slots in the CAS's flash's last 128 KB
@@ -215,7 +216,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   terminal opens it (`stdio_usb_connected()`). Lines evaluated on the keys are shown there too, the line being typed
   drawn again after. `cas_run.py`'s `start()` skips the banner and sends `!COST ON`; `ask()` waits for the cost line
   and the prompt.
-- Screenshots from the device: the console's `!SCREENSHOT` (the PX's format: its `tools/screenshot.py` reads it) and
+- Screenshots from the device (the PNG's base64: `console_screenshot()`, console.c, tested): the console's `!SCREENSHOT` (the PX's format: its `tools/screenshot.py` reads it) and
   `!KEYS k1 k2 ...` (key names, `NAME*n` n times, `SHOT` a screenshot where it falls: the keys are queued for whatever
   reads keys next, so a screen the console isn't read in -- the graph, a list -- can be shot too; a console line is
   400 characters, the queue 256 keys). `tools/cas_shots.py SCRIPT OUTDIR [--site]` runs a script of `EVAL expr` /

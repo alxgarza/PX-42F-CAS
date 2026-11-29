@@ -85,6 +85,7 @@ add_executable(PX-42F-CAS
         complete.c
         line.c
         session.c
+        session_store.c
         graph/graph.c
         graph/expr.c
         graph/calc.c

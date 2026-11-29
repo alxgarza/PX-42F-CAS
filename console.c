@@ -7,6 +7,7 @@
 
 #include "complete.h"
 #include "line.h"
+#include "pngwrite.h"
 
 #define LINE_MAX    400
 #define HISTORY     16
@@ -297,4 +298,53 @@ void console_answer(const char *in, const char *answer, bool typed_here, uint32_
         out(buf);
     }
     prompt();
+}
+
+/* The base64 of the PNG as it's made, 76 characters a line. */
+typedef struct {
+    uint8_t pending[3];
+    int pending_len;
+    char line[80];
+    int line_len;
+} base64_t;
+
+static void base64_group(base64_t *b) {
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint32_t v = (uint32_t) b->pending[0] << 16 | (uint32_t) b->pending[1] << 8 | b->pending[2];
+    for (int i = 0; i < 4; i++)
+        b->line[b->line_len++] = i <= b->pending_len ? digits[(v >> (18 - 6 * i)) & 63] : '=';
+    b->pending_len = 0;
+    memset(b->pending, 0, sizeof(b->pending));
+}
+
+static void base64_line(base64_t *b) {
+    b->line[b->line_len++] = '\n';
+    b->line[b->line_len] = 0;
+    out(b->line);
+    b->line_len = 0;
+}
+
+static bool base64_write(void *ctx, const uint8_t *data, size_t len) {
+    base64_t *b = (base64_t *) ctx;
+    for (size_t i = 0; i < len; i++) {
+        b->pending[b->pending_len++] = data[i];
+        if (b->pending_len == 3) {
+            base64_group(b);
+            if (b->line_len == 76)
+                base64_line(b);
+        }
+    }
+    return true;
+}
+
+void console_screenshot(const uint8_t *bits, int width, int height, int stride) {
+    static base64_t b;
+    memset(&b, 0, sizeof(b));
+    out("SCREENSHOT BEGIN\n");
+    png_write_1bit(bits, width, height, stride, base64_write, &b);
+    if (b.pending_len > 0)
+        base64_group(&b);
+    if (b.line_len > 0)
+        base64_line(&b);
+    out("SCREENSHOT END\n");
 }

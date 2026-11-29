@@ -1,5 +1,7 @@
 /* console.c on a computer: characters fed in as a terminal sends them,
  * what it writes back and the lines it gives checked. */
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -112,6 +114,47 @@ int main(void) {
     feed("ab");
     console_answer("2\x07", "2*pi", false, 1, 0, 0);
     expect_written("from the keys: shown, then the line typed back", "> 2\xCF\x80\n2*pi\n> ab");
+
+    /* A screenshot: a PNG in base64 lines between BEGIN and END. */
+    static const uint8_t picture[2 * 3] = {0xF0, 0x0F, 0x80, 0x01, 0x02, 0x03};
+    written[0] = 0;
+    console_screenshot(picture, 20, 2, 3);
+    const char *begin = "SCREENSHOT BEGIN\n", *end = "SCREENSHOT END\n";
+    size_t total = strlen(written);
+    if (strncmp(written, begin, strlen(begin)) != 0 || total < strlen(end) ||
+        strcmp(written + total - strlen(end), end) != 0) {
+        printf("FAIL screenshot: BEGIN and END lines\n");
+        failures++;
+    } else {
+        /* the base64 back to bytes */
+        static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        uint8_t png[1024];
+        size_t n = 0, line = 0;
+        uint32_t acc = 0;
+        int bits = 0;
+        bool long_line = false;
+        for (const char *p = written + strlen(begin); p < written + total - strlen(end); p++) {
+            if (*p == '\n') {
+                long_line |= line > 76;
+                line = 0;
+                continue;
+            }
+            line++;
+            if (*p == '=')
+                continue;
+            acc = acc << 6 | (uint32_t) (strchr(digits, *p) - digits);
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                png[n++] = (uint8_t) (acc >> bits);
+            }
+        }
+        if (long_line || n < 8 + 25 || memcmp(png, "\x89PNG\r\n\x1a\n", 8) != 0 || memcmp(png + 12, "IHDR", 4) != 0 ||
+            png[19] != 20 || png[23] != 2 || memcmp(png + n - 8, "IEND", 4) != 0) {
+            printf("FAIL screenshot: not the PNG of a 20 x 2 picture\n");
+            failures++;
+        }
+    }
 
     printf(failures ? "%d failed\n" : "console: all passed\n", failures);
     return failures != 0;
