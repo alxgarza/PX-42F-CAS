@@ -134,6 +134,14 @@ static void memory_before(void) {
     counted_peak = counted;
 }
 
+/* bigprint.c's question, as Giac's own loops ask it (control_c(), which
+ * reads EXIT): held? Only EXIT counts, not a stop for memory (Giac often
+ * finishes then, and its digits are wanted). */
+extern "C" int px_exit_pressed(void) {
+    giac::control_c();
+    return giac::kbd_interrupted;
+}
+
 static giac::context *ctx;
 static int simplify_level; /* Simplify (giac_modes_t); 0: answers as Giac gives them */
 

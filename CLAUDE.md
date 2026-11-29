@@ -101,13 +101,21 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `ifactor(100!+1)` froze the calculator for minutes with EXIT held (now stops in ~80 s worst case, tried).
 - `global.cc`: `kdisplay.h`'s printf takes one argument.
 - `prog.cc`: `SHA256_CTX`/`BYTE` without GMP.
+- `gmp_replacements.h`: `mpz_get_str` and `mpz_sizeinbase` call `px_mp_toradix`/`px_mp_radix_size`
+  (`giac_glue/bigprint.c`, `tests/test_bigprint.c`): base 10 by 10^8 chunks, the size from the bits (exact or one
+  more, as GMP's), EXIT looked at every 8 divisions (`px_exit_pressed()`, giac_bridge.cpp: Giac's `control_c()`,
+  only `kbd_interrupted` counts). libtommath's divided by 10 a digit, twice (counting first), with no key check:
+  3000! printed in 9.8 s, now 0.74 s; `string()` of 10000! 148 s, now 12.7 s. Every 256 divisions was too rare
+  (1.5 s apart on 60206 digits: a second's EXIT fell between). Tried on the calculator: EXIT stops
+  `size(string(2^200000))` (26 s otherwise).
 - `gen.cc`: `print_ZINT` and its hex, octal and binary sisters take their digits' buffer from the heap, not the
   stack (a 10000! printed by `string()` overflowed Giac's 32 KB stack: see "The stack").
 - `gen.cc`: `print_DOUBLE_` asks `px_print_double()` (giac_bridge.cpp) first: while a value is saved, a decimal is
   written exactly as `evalf(M/2^K)` (`session_double()`). KhiCAS's `sprint_double` always keeps 9 digits (Digits
   doesn't change it), and printf's `%g` here gave garbage (pi read back as 8.6e97), so no printf.
 - Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
-  `oo`) to 3000. Printing the digits is what costs (quadratic, doesn't look at EXIT): 3000! 9.8 s, 10000! ~2 min.
+  `oo`) to 3000 (chosen when printing its digits took 9.8 s and EXIT couldn't stop it: both since fixed, see
+  `gmp_replacements.h` above; the cap could go up).
   The same block's `LIST_SIZE_LIMIT` (1000: `seq` past it "Invalid dimension") is raised to 4096 (a list's
   block is up to 8 x it: 32 KB), on top of the memory handling below.
 - Known, not patched: `maxiter` in ifactor overflows an int for 150+ digit numbers (INT_MAX on ARM). Both

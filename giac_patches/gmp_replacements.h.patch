@@ -1,0 +1,23 @@
+--- a/gmp_replacements.h
++++ b/gmp_replacements.h
+@@ -70,7 +70,10 @@
+ inline int mpz_cmp(const mpz_t &  a,const mpz_t & b){ return mp_cmp((mp_int *)&a,(mp_int *)&b);}
+ inline int mpz_cmp_ui(const mpz_t &  a,unsigned int B){ return mp_cmp_d((mp_int *)&a,B);}
+ inline int mpz_cmp_si(const mpz_t &  a,int B){ mp_int b; int res; mp_init(&b); mpz_set_si(b,B); res=mp_cmp((mp_int *)&a,&b); mp_clear(&b); return res;}
+-inline int mpz_sizeinbase(const mpz_t & a,int radix){ int size; mp_radix_size((mp_int *)&a,radix,&size); return size; }
++// PX-42F: base 10 printed 8 digits at a time, EXIT looked at (giac_bridge.cpp)
++extern "C" int px_mp_radix_size(mp_int * a,int radix,int * size);
++extern "C" int px_mp_toradix(mp_int * a,char * str,int radix);
++inline int mpz_sizeinbase(const mpz_t & a,int radix){ int size; px_mp_radix_size((mp_int *)&a,radix,&size); return size; }
+ inline int mpz_get_si(const mpz_t & a){
+ #if 1
+   if (a.sign!=MP_NEG)
+@@ -126,7 +129,7 @@
+   return gcdint(B,res);
+ }
+ inline int mpz_set_str(mpz_t &  z,const char * s,int base){return mp_read_radix(&z,s,base);}
+-inline int mpz_get_str(char * s,int base,const mpz_t &  z){return mp_toradix((mp_int *)&z,s,base);}
++inline int mpz_get_str(char * s,int base,const mpz_t &  z){return px_mp_toradix((mp_int *)&z,s,base);}
+ inline double mpz_get_d(const mpz_t & z){ 
+   if (mp_count_bits((mp_int *)&z)>1023) {
+ #ifdef NSPIRE

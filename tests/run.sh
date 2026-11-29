@@ -34,3 +34,9 @@ cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=
     -I graph -I "$PX_DIR" tests/test_graph_text.c graph/graph.c graph/expr.c graph/calc.c \
     -o build/tests/test_graph_text -lm
 build/tests/test_graph_text
+# Giac's integers in base 10 (giac_glue/bigprint.c), against libtommath's
+# own (third_party: tools/fetch_giac.sh first).
+TOMMATH=third_party/giac/libtommath-0.39
+cc -std=c11 -O1 -w -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I "$TOMMATH" tests/test_bigprint.c giac_glue/bigprint.c "$TOMMATH"/bn*.c -o build/tests/test_bigprint
+build/tests/test_bigprint
