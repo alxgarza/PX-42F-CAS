@@ -240,9 +240,10 @@
 <ul>
   <li>the settings,</li>
   <li>the stack, every line and its answer,</li>
-  <li>what you stored with <code>:=</code> (the CAS stores it again as it starts).</li>
+  <li>what you stored with <code>:=</code>, as it was when you left.</li>
 </ul>
 <p>The session is kept in the CAS's own part of the flash, in two copies written in turn, so a power cut while saving keeps the one before. Updating the CAS or the PX-42F firmware doesn't erase it.</p>
+<p>If a calculation runs out of memory, the CAS stops it. If it can't stop in time, the CAS saves the session and restarts, and the line says <em>Restarted: memory ran out</em>: the stack and what you stored are kept, but not the line that ran out. A stored value too long to show whole (a list of thousands of items) isn't kept between sessions.</p>
 <p class="note">The session is saved only when you leave (<kbd>SHIFT</kbd> <kbd>EXIT</kbd>, or turning off by the Sleep Timer). If the calculator loses power or crashes while the CAS is open, what changed since you last left is lost.</p>
 
 <h2 id="graphs">15. Graphs</h2>

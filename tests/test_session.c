@@ -1,6 +1,8 @@
 /* session.c on a computer: packed and read back, too small, damaged, cut
  * at every length, blank flash. */
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "session.h"
@@ -56,6 +58,13 @@ int main(void) {
     check(r.modes.epsilon == 1e-12 && r.modes.probability == 1e-15, "the doubles exactly");
     check(!r.math_display, "math display");
     check(r.axis_mini, "the axis numbers' font");
+    check(!r.restarted, "not a restart's");
+    s.restarted = true;
+    check(session_pack(&s, slot, sizeof(slot)) > 0 && session_unpack(slot, sizeof(slot), &defaults, &r) && r.restarted,
+          "a restart's");
+    s.restarted = false;
+    n = session_pack(&s, slot, sizeof(slot));
+    session_unpack(slot, sizeof(slot), &defaults, &r); /* r's texts point into the slot */
     check(r.def_count == 2 && same(r.defs[0], "a:=5") && same(r.defs[1], "f(x):=x^2+1"), "definitions");
     check(r.history_count == 3 && same(r.in[1], "2\x07") && same(r.out[1], "2*pi"), "the stack");
     check(same(r.in[2], "x\n") && same(r.out[2], ""), "a newline, an empty answer");
@@ -87,6 +96,47 @@ int main(void) {
                   same(r.out[r.history_count - 1], ""),
           "the newest entries and every definition kept");
     check(session_pack(&s, slot, 30) == 0, "too small even for the settings");
+
+    /* What a definition is saved as, from the value Giac prints. */
+    char def[64];
+    check(session_definition("b", "2", def, sizeof(def)) && strcmp(def, "b:=2") == 0, "a value");
+    check(session_definition("b", "a+1", def, sizeof(def)) && strcmp(def, "b:=a+1") == 0, "a formula, as held");
+    check(session_definition("f", " (x)->x^2+1", def, sizeof(def)) && strcmp(def, "f(x):=x^2+1") == 0,
+          "a function, as Giac prints it (a space first)");
+    check(session_definition("g", "(x,y)->(x+y)*2", def, sizeof(def)) && strcmp(def, "g(x,y):=(x+y)*2") == 0,
+          "two arguments");
+    check(session_definition("v", "(1+2)*x", def, sizeof(def)) && strcmp(def, "v:=(1+2)*x") == 0,
+          "parentheses that aren't a function's");
+    check(!session_definition("x", "x", def, sizeof(def)), "no value: not saved");
+    check(!session_definition("n", "12345...", def, sizeof(def)), "a cut value: not saved");
+    check(!session_definition("n", "", def, sizeof(def)), "nothing");
+    check(!session_definition("b", "123456789", def, 8), "too long for out");
+
+    /* Decimals written exactly: read back (M, then times or over 2^K) the same. */
+    const double doubles[] = {3.141592653589793, 1.5, 2.0, -0.1, 1e-20, 6.02214076e23, 1e308, 5e-324, 0.0,
+                              1.0 / 3, -123456789.125};
+    for (size_t i = 0; i < sizeof(doubles) / sizeof(doubles[0]); i++) {
+        char t[40], *end;
+        session_double(doubles[i], t);
+        double back = 0;
+        if (strcmp(t, "0.0") == 0)
+            back = 0;
+        else if (strncmp(t, "evalf(", 6) == 0) {
+            long long m = strtoll(t + 6, &end, 10);
+            bool over = *end == '/';
+            int k = atoi(end + 3);
+            back = ldexp((double) m, over ? -k : k);
+            check(strncmp(end + 1, "2^", 2) == 0 && t[strlen(t) - 1] == ')', "evalf(M/2^K)'s shape");
+        }
+        if (back != doubles[i])
+            printf("  %.17g written %s\n", doubles[i], t);
+        check(back == doubles[i], "a decimal read back the same");
+    }
+    char t[40];
+    session_double(1.5, t);
+    check(strcmp(t, "evalf(3/2^1)") == 0, "1.5 short");
+    session_double(-0.1, t);
+    check(strcmp(t, "evalf(-3602879701896397/2^55)") == 0, "-0.1");
 
     printf(failures ? "%d failed\n" : "session: all passed\n", failures);
     return failures != 0;

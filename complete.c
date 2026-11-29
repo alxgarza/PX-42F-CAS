@@ -8,7 +8,7 @@
 #include "giac_bridge.h"
 
 #define VARS_MAX 32
-#define VAR_LEN  16
+#define VAR_LEN  32
 
 static struct {
     char name[VAR_LEN];
@@ -91,6 +91,14 @@ void complete_note_line(const char *line) {
     strcpy(vars[var_count].name, name);
     vars[var_count].call = call;
     var_count++;
+}
+
+int complete_var_count(void) {
+    return var_count;
+}
+
+const char *complete_var(int i) {
+    return vars[i].name;
 }
 
 void complete_forget(void) {

@@ -13,27 +13,153 @@
 #include "giac.h"
 #include "input_lexer.h" /* builtin_lexer_functions: the command names */
 
-extern "C" char __end__[], __HeapLimit[];
+extern "C" {
+#include "session.h" /* session_double() */
+}
+
 extern "C" void back_key_reset(void); /* platform_stubs.c */
 
-/* Giac's KhiCAS build takes any object it allocates above stackptr for the
- * heap running into the stack, and stops with "Out of memory": it was the
- * NumWorks N0110's 0x20036000, which stopped everything here after ~118 KB.
- * The heap's top, less a margin, so Giac stops by itself before malloc
- * fails (which C++ code built without exceptions can't survive). */
-#define HEAP_MARGIN (24 * 1024)
+/* ===================== memory =====================
+ * Giac's KhiCAS build judges memory by address: an object above stackptr
+ * is the heap running into the stack, and Giac stops ("Out of memory").
+ * Here that was wrong both ways (Nov 2026). After one big evaluation had
+ * grown the heap, newlib handed its top out again to small objects, and
+ * ordinary lines failed with 18 KB in use (or hung). And a malloc failing
+ * lower down (the heap in pieces: a list's 32 KB block, 275 KB in use) gave
+ * Giac NULL, which it doesn't check: a hang. So stackptr is off, and what
+ * Giac allocates (new; libtommath's digits, XMALLOC in CMakeLists.txt) comes
+ * here, counted:
+ * - An object near the heap's top while it's at least half in use stops
+ *   Giac, as stackptr did (a heap in pieces fills from the top: the early
+ *   sign), while there's still room for it to stop in; half in use, so the
+ *   top handed out again later isn't taken for the heap running out.
+ * - A malloc failing all the same (the heap in pieces) gives up the
+ *   reserve, stops Giac, and tries again. The reserve covers what an
+ *   evaluation still asks for while it stops (Giac's loops look at the stop
+ *   late: expand((x+y+z+t)^12) took 40 KB more), not a 4096-item list's
+ *   32 KB block: a reserve that big left expand((x+y+z+t)^11) no room (it
+ *   needs ~370 KB of the 382 KB). Taken back before the next evaluation.
+ * - When even that fails, the program saves the session and restarts
+ *   (giac_bridge_out_of_memory()): seen after ^12, and after 7 stored
+ *   4096-item lists.
+ * The SDK's operator new (plain malloc) is left out:
+ * PICO_CXX_DISABLE_ALLOCATION_OVERRIDES. */
+extern "C" char __end__[], __HeapLimit[];
+#define RESERVE  (12 * 1024)
+#define TOP_ROOM (8 * 1024) /* an object in the heap's last 8 KB: near the top */
+static void *reserve;
+static size_t counted, counted_peak; /* in use through these functions, now and most */
+static size_t others;                /* the rest in use (the program's, the reserve), at the evaluation's start */
+static size_t heap_size, top_line;
+
+static void stop_giac(void) {
+    giac::ctrl_c = giac::interrupted = true;
+}
+
+static void *count(void *p) {
+    size_t n = malloc_usable_size(p);
+    counted += n;
+    if (counted > counted_peak)
+        counted_peak = counted;
+    if ((size_t) p + n > top_line && others + counted > heap_size / 2)
+        stop_giac();
+    return p;
+}
+
+static void uncount(void *p) {
+    if (p != nullptr)
+        counted -= malloc_usable_size(p);
+}
+
+/* Memory has run out: Giac stopped, and the reserve given up. */
+static void ran_out(void) {
+    stop_giac();
+    if (reserve != nullptr) {
+        free(reserve);
+        reserve = nullptr;
+        others -= RESERVE;
+    }
+}
+
+extern "C" void *giac_bridge_alloc(size_t n) {
+    void *p = malloc(n != 0 ? n : 1);
+    if (p == nullptr) {
+        ran_out();
+        if ((p = malloc(n != 0 ? n : 1)) == nullptr)
+            giac_bridge_out_of_memory();
+    }
+    return count(p);
+}
+
+extern "C" void *giac_bridge_realloc(void *old, size_t n) {
+    size_t was = old != nullptr ? malloc_usable_size(old) : 0;
+    void *p = realloc(old, n);
+    if (p == nullptr && n != 0) {
+        ran_out();
+        if ((p = realloc(old, n)) == nullptr)
+            giac_bridge_out_of_memory();
+    }
+    counted -= was;
+    return p != nullptr ? count(p) : p;
+}
+
+extern "C" void *giac_bridge_calloc(size_t items, size_t n) {
+    void *p = calloc(items, n);
+    if (p == nullptr && items != 0 && n != 0) {
+        ran_out();
+        if ((p = calloc(items, n)) == nullptr)
+            giac_bridge_out_of_memory();
+    }
+    return p != nullptr ? count(p) : p;
+}
+
+extern "C" void giac_bridge_free(void *p) {
+    uncount(p);
+    free(p);
+}
+
+void *operator new(std::size_t n) { return giac_bridge_alloc(n); }
+void *operator new[](std::size_t n) { return giac_bridge_alloc(n); }
+void operator delete(void *p) noexcept { giac_bridge_free(p); }
+void operator delete[](void *p) noexcept { giac_bridge_free(p); }
+void operator delete(void *p, std::size_t) noexcept { giac_bridge_free(p); }
+void operator delete[](void *p, std::size_t) noexcept { giac_bridge_free(p); }
+
+/* Before an evaluation: the reserve back if it was given up (and there's
+ * room), the rest in use measured, the peak from here. */
+static void memory_before(void) {
+    if (reserve == nullptr)
+        reserve = malloc(RESERVE);
+    others = (size_t) mallinfo().uordblks - counted;
+    counted_peak = counted;
+}
 
 static giac::context *ctx;
 static int simplify_level; /* Simplify (giac_modes_t); 0: answers as Giac gives them */
 
 void giac_bridge_init(void) {
-    stackptr = (size_t) __HeapLimit - HEAP_MARGIN;
+    stackptr = SIZE_MAX; /* off: memory is watched above */
+    heap_size = (size_t) (__HeapLimit - __end__);
+    top_line = (size_t) __HeapLimit - TOP_ROOM;
+    memory_before();
+    /* Factorials: Giac's KhiCAS builds stop at 254! (global.cc, for the
+     * NumWorks's memory), above it +infinity: 255! was "oo". Computing one
+     * is quick here; printing its digits isn't, and doesn't look at EXIT
+     * (Nov 2026: 1460!, the most an answer shows whole, 1.9 s; 2000! 3.9 s;
+     * 3000! 9.8 s and 62 KB of heap; 10000! would be ~2 minutes). */
+    giac::FACTORIAL_SIZE_LIMIT = 3000;
+    /* Lists (seq, makelist; a matrix's rows times columns): the same
+     * block's 1000, where seq(k,k,1,1001) was "Invalid dimension". A list's
+     * items are 8 bytes and it grows by doubling, so its block is up to 8 x
+     * the limit: 4096 is 32 KB. (seq(k,k,1,4096): 76 ms, 85 KB at most.) */
+    giac::LIST_SIZE_LIMIT = 4096;
     ctx = new giac::context;
     giac::python_compat(0, ctx); /* the NumWorks build starts in Python syntax */
 }
 
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false; /* a stop is for one evaluation */
+    memory_before();
     back_key_reset();
     uint64_t t0 = time_us_64();
     std::string text;
@@ -47,10 +173,29 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);
     if (giac::kbd_interrupted)
         text = "Stopped (EXIT)";
-    size_t n = text.size() < size - 1 ? text.size() : size - 1;
-    memcpy(out, text.data(), n);
-    out[n] = 0;
+    if (text.size() > size - 1) /* cut, and marked: 2000! cut is still a number, a wrong one */
+        text = text.substr(0, size - 4) + "...";
+    memcpy(out, text.data(), text.size());
+    out[text.size()] = 0;
     return ms;
+}
+
+/* Giac's print_DOUBLE_ asks this first (giac_patches/gen.cc.patch): while
+ * a value is saved, a decimal written exactly (session_double()). */
+static bool exact_doubles;
+
+extern "C" bool px_print_double(char *s, double d) {
+    if (!exact_doubles || !isfinite(d))
+        return false;
+    session_double(d, s);
+    return true;
+}
+
+void giac_bridge_value(const char *name, char *out, size_t size) {
+    std::string ask = std::string("eval(") + name + ",1)";
+    exact_doubles = true;
+    giac_bridge_eval(ask.c_str(), out, size);
+    exact_doubles = false;
 }
 
 static const int integer_bases[] = {10, 16, 8, 2};
@@ -188,7 +333,6 @@ double giac_bridge_fn_at(int i, double x) {
 }
 
 void giac_bridge_heap(uint32_t *in_use, uint32_t *peak) {
-    struct mallinfo mi = mallinfo();
-    *in_use = (uint32_t) mi.uordblks;
-    *peak = (uint32_t) mi.arena;
+    *in_use = (uint32_t) mallinfo().uordblks;
+    *peak = (uint32_t) (others + counted_peak); /* during the last evaluation */
 }

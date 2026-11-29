@@ -1,0 +1,18 @@
+--- a/gen.cc
++++ b/gen.cc
+@@ -12843,10 +12843,15 @@
+   }
+ }
+ 
++  /* PX-42F: d exactly into s, true, while giac_bridge_value() asks (giac_bridge.cpp) */
++  extern "C" bool px_print_double(char * s,double d);
++
+   string print_DOUBLE_(double d,GIAC_CONTEXT){
+ #if defined KHICAS && !defined NSPIRE_NEWLIB
+     {
+       char s[256];
++      if (px_print_double(s,d)) // PX-42F: sprint_double keeps 9 digits
++        return s;
+       sprint_double(s,d);
+       return s;
+     }

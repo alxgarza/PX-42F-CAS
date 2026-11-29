@@ -6,6 +6,7 @@
  * a later version with more of them still reads this one's. */
 #include "session.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,6 +102,8 @@ static size_t payload(const session_t *s, int first, uint8_t *buf, size_t size) 
     setting(&o, "probability", v);
     setting(&o, "math", s->math_display ? "1" : "0");
     setting(&o, "axis_mini", s->axis_mini ? "1" : "0");
+    if (s->restarted)
+        setting(&o, "restarted", "1");
     for (int i = 0; i < s->def_count; i++)
         record(&o, 'D', s->defs[i].text, (size_t) s->defs[i].len);
     for (int i = first; i < s->history_count; i++) {
@@ -166,6 +169,8 @@ bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaul
                         s->math_display = atoi(value) != 0;
                     if (strcmp(name, "axis_mini") == 0)
                         s->axis_mini = atoi(value) != 0;
+                    if (strcmp(name, "restarted") == 0)
+                        s->restarted = atoi(value) != 0;
                 }
             }
         } else if (tag == 'D' && s->def_count < SESSION_DEFS_MAX)
@@ -177,4 +182,63 @@ bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaul
         p = text + len + 1;
     }
     return true;
+}
+
+bool session_definition(const char *name, const char *value, char *out, size_t size) {
+    while (*value == ' ') /* a function's: " (x)->x^2" */
+        value++;
+    size_t n = strlen(value);
+    if (n == 0 || strcmp(value, name) == 0 || (n >= 3 && strcmp(value + n - 3, "...") == 0))
+        return false;
+    if (value[0] == '(') { /* (x,y)->body: f(x,y):=body */
+        int depth = 0;
+        for (size_t i = 0; i < n; i++) {
+            depth += value[i] == '(' ? 1 : value[i] == ')' ? -1 : 0;
+            if (depth == 0) {
+                if (strncmp(value + i + 1, "->", 2) == 0)
+                    return snprintf(out, size, "%s%.*s:=%s", name, (int) i + 1, value, value + i + 3) < (int) size;
+                break;
+            }
+        }
+    }
+    return snprintf(out, size, "%s:=%s", name, value) < (int) size;
+}
+
+/* Without printf: its doubles aren't to be trusted in this build, and an
+ * integer is written by hand as easily. */
+static char *put_int(char *p, long long v) {
+    char digits[24];
+    int n = 0;
+    unsigned long long u = v < 0 ? 0ull - (unsigned long long) v : (unsigned long long) v;
+    if (v < 0)
+        *p++ = '-';
+    do
+        digits[n++] = (char) ('0' + u % 10);
+    while ((u /= 10) != 0);
+    while (n > 0)
+        *p++ = digits[--n];
+    return p;
+}
+
+void session_double(double d, char *out) {
+    int e;
+    long long m = (long long) ldexp(frexp(d, &e), 53); /* d = m * 2^(e - 53), exactly */
+    e -= 53;
+    if (m == 0) {
+        strcpy(out, "0.0");
+        return;
+    }
+    while ((m & 1) == 0) { /* shorter: 1.5 is 3/2^1 */
+        m /= 2;
+        e++;
+    }
+    char *p = out;
+    memcpy(p, "evalf(", 6);
+    p = put_int(p + 6, m);
+    *p++ = e < 0 ? '/' : '*';
+    *p++ = '2';
+    *p++ = '^';
+    p = put_int(p, e < 0 ? -e : e);
+    *p++ = ')';
+    *p = 0;
 }

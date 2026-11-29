@@ -44,8 +44,13 @@ endif()
 # Giac's core with the NumWorks N0110 build's switches (its
 # Makefile.numworks.n0110), libtommath for big numbers; not KhiCAS's
 # interface (kdisplay.cc, kadd.cc): cas_main.c is this one's.
+# libtommath's digits through the bridge's allocator, as Giac's new
+# (giac_bridge.cpp: memory running out stops Giac instead of a NULL).
+set(TOMMATH_HEAP XMALLOC=giac_bridge_alloc XREALLOC=giac_bridge_realloc XCALLOC=giac_bridge_calloc
+        XFREE=giac_bridge_free)
 set(GIAC_DEFS DEVICE NUMWORKS HAVE_CONFIG_H IN_GIAC TIMEOUT NO_STDEXCEPT GIAC_BINARY_ARCHIVE
-        NO_UNARY_FUNCTION_COMPOSE NO_TEMPLATE_MULTGCD GIAC_NO_OPTIMIZATIONS STATIC_BUILTIN_LEXER_FUNCTIONS)
+        NO_UNARY_FUNCTION_COMPOSE NO_TEMPLATE_MULTGCD GIAC_NO_OPTIMIZATIONS STATIC_BUILTIN_LEXER_FUNCTIONS
+        ${TOMMATH_HEAP})
 set(GIAC_CORE sym2poly gausspol threaded maple ti89 mathml moyal misc permu desolve input_parser symbolic
         index modpoly modfactor ezgcd derive solve intg intgab risch lin series subst vecteur sparse csturm
         tex global ifactor alg_ext gauss isom help plot plot3d rpn prog pari cocoa unary usual identificateur
@@ -67,6 +72,7 @@ file(GLOB TOMMATH_SRCS ${GIAC_DIR}/libtommath-0.39/bn*.c)
 add_library(cas_tommath STATIC ${TOMMATH_SRCS})
 target_include_directories(cas_tommath PRIVATE ${GIAC_DIR}/libtommath-0.39)
 target_compile_options(cas_tommath PRIVATE -Os -w -ffunction-sections -fdata-sections)
+target_compile_definitions(cas_tommath PRIVATE ${TOMMATH_HEAP})
 
 add_executable(PX-42F-CAS
         cas_main.c
@@ -81,6 +87,7 @@ add_executable(PX-42F-CAS
         graph/expr.c
         graph/calc.c
         ${PX_DIR}/px_draw.c
+        ${PX_DIR}/pngwrite.c
         ${PX_DIR}/battery.c
         ${PX_DIR}/icons.c
         console.c
@@ -96,7 +103,8 @@ add_executable(PX-42F-CAS
 # Its own tusb_config.h (the console alone) before the PX's in its repo root.
 target_include_directories(PX-42F-CAS BEFORE PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 target_include_directories(PX-42F-CAS PRIVATE ${CMAKE_CURRENT_LIST_DIR}/graph ${PX_DIR} ${PX_DIR}/fonts ${GIAC_INCLUDES})
-target_compile_definitions(PX-42F-CAS PRIVATE PX_CAS_PROGRAM=1 PICO_MALLOC_PANIC=0)
+target_compile_definitions(PX-42F-CAS PRIVATE PX_CAS_PROGRAM=1 PICO_MALLOC_PANIC=0
+        PICO_CXX_DISABLE_ALLOCATION_OVERRIDES=1) # operator new is giac_bridge.cpp's
 set_source_files_properties(giac_glue/giac_bridge.cpp giac_glue/khicas_stubs.cc PROPERTIES
         COMPILE_DEFINITIONS "${GIAC_DEFS}" COMPILE_OPTIONS "-fno-exceptions;-fno-threadsafe-statics")
 target_link_libraries(PX-42F-CAS cas_giac cas_tommath pico_stdlib pico_multicore pico_flash hardware_flash hardware_adc hardware_spi hardware_watchdog)

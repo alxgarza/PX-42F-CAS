@@ -25,6 +25,10 @@ bool complete_definition(const char *line, char *name, int size, bool *call);
  * function f). */
 void complete_note_line(const char *line);
 
+/* The names remembered (the oldest first): how many, and the i-th. */
+int complete_var_count(void);
+const char *complete_var(int i);
+
 /* rm_all_vars(): the names remembered forgotten. */
 void complete_forget(void);
 

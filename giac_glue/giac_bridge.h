@@ -13,8 +13,19 @@ extern "C" {
 void giac_bridge_init(void);
 
 /* Evaluates the line, as Xcas's command line does, and writes the answer
- * as text into out (cut at size - 1: very long answers). Its time in ms. */
+ * as text into out (size at least 4). A very long answer is cut to fit and
+ * ends in "...". Its time in ms. */
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
+
+/* The program's own (cas_main.c): memory ran out even after the reserve
+ * kept for it was given up (giac_bridge.cpp). Saves what it can without
+ * Giac and restarts; doesn't return. */
+void giac_bridge_out_of_memory(void) __attribute__((noreturn));
+
+/* What a name holds, as giac_bridge_eval() writes it: eval(name,1) (not
+ * evaluated again: b:=a+1 with a unset holds a+1), decimals with every
+ * digit (answers show 9), so that name:=it reads back the same. */
+void giac_bridge_value(const char *name, char *out, size_t size);
 
 /* Giac's settings for the session (SHIFT then MODES), as the HP Prime's
  * CAS Settings name them. */
@@ -52,7 +63,7 @@ const char *giac_bridge_name(int i);
 bool giac_bridge_fn_set(int i, const char *text);
 double giac_bridge_fn_at(int i, double x);
 
-/* The heap: in use now, and the most it has been, in bytes. */
+/* The heap: in use now, and the most during the last evaluation, in bytes. */
 void giac_bridge_heap(uint32_t *in_use, uint32_t *peak);
 
 #ifdef __cplusplus

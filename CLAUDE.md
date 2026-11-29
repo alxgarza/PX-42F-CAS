@@ -56,8 +56,29 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   its own yet: the firmware's Sleep Timer turns it off after.
 - Core 1: everything (screen, keys, Giac) with a 32 KB stack (`core1_stack`; Giac recurses, 9 KB seen). Core 0:
   the USB console, where a typed line is evaluated as on the keys and printed with its cost (`[ms; heap]`).
-- Heap: all RAM the program doesn't use (~435 KB). Giac's `stackptr` sits 24 KB below the heap's top, so a too-big
-  expansion ends in "Out of memory" and the next line works.
+- Heap: all RAM the program doesn't use, 382 KB (`__end__` to `__HeapLimit`). Memory (`giac_bridge.cpp`, "memory";
+  Nov 28-29 2026, each step measured on the calculator):
+  - Giac's own `stackptr` check (an object above it = out of memory) is off (`SIZE_MAX`). It was wrong both ways:
+    after a big evaluation grew the heap, its top was handed out again to small objects and ordinary lines failed
+    ("User interrupt or Out of memory": `factor(x^20-1)` with 18 KB in use) or hung; and a malloc failing below it
+    (the heap in pieces) gave Giac NULL, unchecked: a hang (the SDK's `operator new` is plain malloc,
+    `PICO_MALLOC_PANIC=0`). E.g. a 32776-byte list block with 84 KB free in pieces.
+  - Instead Giac's allocations (`operator new`: the SDK's left out by `PICO_CXX_DISABLE_ALLOCATION_OVERRIDES`;
+    libtommath's `XMALLOC`/`XREALLOC`/`XCALLOC`/`XFREE`, CMakeLists.txt `TOMMATH_HEAP`) go through
+    `giac_bridge_alloc()` & co, counted (`malloc_usable_size`). Stop (`ctrl_c`, as stackptr did): an object in the
+    top 8 KB while over half the heap is in use. Giac often finishes anyway (`expand((x+y+z+t)^11)`: "Stopped in
+    in_eval", then 364, correct: Giac's answer is never replaced). A failed malloc gives up a 12 KB reserve, stops
+    Giac and retries; still failing, `giac_bridge_out_of_memory()` (cas_main.c) saves the session without asking
+    Giac (definitions from `hold_value()`, kept current after each `:=` line; packed into the framebuffer when no
+    heap is left) marked `restarted`, and restarts into the CAS (CAS_HANDOFF_TO_CAS); the line then says
+    "Restarted: memory ran out" until a key. Seen: `^12` (Giac's loops look at the stop late: 40 KB more after it),
+    the 8th stored 4096-item list. Stored values too long to print whole (over 4095 characters) aren't saved,
+    as at any leave.
+  - Why not a reserve big enough for a 32 KB list block: `^11` needs ~370 KB of the 382; a 33 KB reserve left it
+    no room. The cost line's "most" is the peak in use during that line.
+- Long answers: `giac_bridge_eval()` cuts one that doesn't fit (`ANSWER_MAX`, 4096) and ends it in "..."
+  (`2000!` cut is still a number, a wrong one); `giac_text()` refuses a cut ANS ("Error: ANS is too long to use"),
+  and plotting and the session skip cut answers.
 - Stopping: Giac's `control_c()` calls `back_key_pressed()` (KHICAS defined), which reads EXIT
   (`giac_glue/platform_stubs.c`). A held EXIT only counts once it's been up since the evaluation began
   (`exit_armed`, reset by `back_key_reset()` from `giac_bridge_eval()`), and after an evaluation the main loop
@@ -70,6 +91,13 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `ifactor(100!+1)` froze the calculator for minutes with EXIT held (now stops in ~80 s worst case, tried).
 - `global.cc`: `kdisplay.h`'s printf takes one argument.
 - `prog.cc`: `SHA256_CTX`/`BYTE` without GMP.
+- `gen.cc`: `print_DOUBLE_` asks `px_print_double()` (giac_bridge.cpp) first: while a value is saved, a decimal is
+  written exactly as `evalf(M/2^K)` (`session_double()`). KhiCAS's `sprint_double` always keeps 9 digits (Digits
+  doesn't change it), and printf's `%g` here gave garbage (pi read back as 8.6e97), so no printf.
+- Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
+  `oo`) to 3000. Printing the digits is what costs (quadratic, doesn't look at EXIT): 3000! 9.8 s, 10000! ~2 min.
+  The same block's `LIST_SIZE_LIMIT` (1000: `seq` past it "Invalid dimension") is raised to 4096 (a list's
+  block is up to 8 x it: 32 KB), on top of the memory handling below.
 - Known, not patched: `maxiter` in ifactor overflows an int for 150+ digit numbers (INT_MAX on ARM). Both
   reported to Bernard in a draft the user may send.
 
@@ -123,8 +151,10 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `icons.c` from PX_DIR; `speaker_last_tone_us()` stubbed: no sounds) at the right. The history and the picker start
   under it (`HIST_TOP`).
 - The session (`session.c`, `tests/test_session.c`; `session_save()`/`session_load()` in cas_main.c): the settings by
-  name, the definitions (`note_definition()`: each `:=` line as Giac read it, the last per name; replayed at the start,
-  since Giac's state can't be saved; CLV drops them) and the stack. Two 64 KB slots in the CAS's flash's last 128 KB
+  name, the definitions and the stack. Definitions are saved as values, not the lines typed (`saved_definitions()`:
+  for each name complete.c remembers, `giac_bridge_value()`: `eval(name,1)`, decimals exact (`gen.cc.patch`; answers otherwise show 9 digits), made `name:=value` / `f(x):=body` by
+  `session_definition()`; run again at the start, since Giac's state can't be saved; CLV forgets the names). Replaying
+  the lines gave wrong values (a:=1, b:=a+1, a:=5 came back with b 6) and re-ran a stopped one at every start. Two 64 KB slots in the CAS's flash's last 128 KB
   (`FLASH_CAS_SESSION_OFFSET`, flash_layout.h; the linker region is 4992 KB so the program can't grow into it), written
   in turn with a sequence number and a CRC over header and payload: a power cut mid-save keeps the other. Saved only
   in `leave()` (no wear levelling), through `flash_safe_execute()` (core 0 is `flash_safe_execute_core_init()`'s

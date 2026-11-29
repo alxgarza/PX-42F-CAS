@@ -27,11 +27,24 @@ typedef struct {
     giac_modes_t modes;
     bool math_display;
     bool axis_mini;        /* the graphs' axis numbers in the mini font */
+    bool restarted;        /* saved as memory ran out, before a restart (giac_bridge_out_of_memory()) */
     int def_count;
     session_text_t defs[SESSION_DEFS_MAX];
     int history_count;     /* the oldest first */
     session_text_t in[SESSION_HISTORY_MAX], out[SESSION_HISTORY_MAX];
 } session_t;
+
+/* A definition to save, from a name and the value Giac prints for it
+ * (eval(name,1)): name:=value, a function as f(x):=body (Giac prints it
+ * (x)->body), into out (size bytes). False when there's nothing to save:
+ * no value (Giac gives the name back), or one cut short ("...", too long
+ * to print whole). */
+bool session_definition(const char *name, const char *value, char *out, size_t size);
+
+/* A decimal (finite) written so Giac reads back the same double:
+ * evalf(M/2^K) or evalf(M*2^K), M an integer of 53 bits at most (its 9
+ * digits shown aren't enough). out: 40 bytes. */
+void session_double(double d, char *out);
 
 /* s packed into buf (at most size bytes): the bytes used, 0 if not even the
  * settings and definitions fit. The oldest history entries are left out

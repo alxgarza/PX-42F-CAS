@@ -67,7 +67,9 @@
 
 /* ===================== leaving ===================== */
 
-static void session_save(void);
+static void session_save(bool ask_giac);
+static void hold_value(const char *line);
+static void forget_held(void);
 
 /* Leaving because the Sleep Timer ran out (or the battery is empty): the
  * PX turns the calculator off, and ON comes back here (cas.h). */
@@ -75,7 +77,7 @@ static bool turn_off;
 
 /* Back to the PX: the session kept, the word that says so, and a restart. */
 static void __attribute__((noreturn)) leave(void) {
-    session_save();
+    session_save(true);
     CAS_HANDOFF = turn_off ? CAS_HANDOFF_OFF : CAS_HANDOFF_FROM_CAS;
     watchdog_reboot(0, 0, 0);
     while (true)
@@ -108,17 +110,22 @@ static char *copy(const char *s) {
     return p;
 }
 
+/* An entry has both texts, always: with the heap too full for either
+ * (Giac shares it), it isn't added. */
 static void history_add(const char *in, const char *out) {
+    char *in_copy = copy(in), *out_copy = copy(out);
+    if (in_copy == NULL || out_copy == NULL) {
+        free(in_copy);
+        free(out_copy);
+        return;
+    }
     if (history_count == HISTORY_MAX) { /* the oldest goes */
         free(history[0].in);
         free(history[0].out);
         memmove(history, history + 1, sizeof(history[0]) * (HISTORY_MAX - 1));
         history_count--;
     }
-    history[history_count].in = copy(in);
-    history[history_count].out = copy(out);
-    history[history_count].marked = false;
-    history_count++;
+    history[history_count++] = (entry_t) {in_copy, out_copy, false};
 }
 
 /* ===================== the screen ===================== */
@@ -585,15 +592,26 @@ static bool word_char(char c) {
  * touches a number, a name, another pi or a parenthesis; ANS (an operator
  * typed first on an empty line, as a calculator's stack) as the last
  * answer, in parentheses. Too long for out: cut, and Giac says what's
- * wrong with it. */
-static void giac_text(const char *in, char *out, size_t size) {
-    const char *ans = history_count > 0 && history[history_count - 1].out != NULL ? history[history_count - 1].out : "0";
+ * wrong with it. False if it uses an ANS that was cut (giac_bridge_eval())
+ * or doesn't fit: a wrong number, not one to go on with. */
+static bool answer_cut(const char *s) {
+    size_t n = strlen(s);
+    return n >= 3 && strcmp(s + n - 3, "...") == 0;
+}
+
+static bool giac_text(const char *in, char *out, size_t size) {
+    const char *ans = history_count > 0 ? history[history_count - 1].out : "0";
     size_t n = 0, ans_len = strlen(ans);
     giac_modes_t m;
     giac_bridge_get_modes(&m);
+    bool ok = true;
     for (const char *s = in; *s != 0 && n + 5 < size; s++) {
         char before = s > in ? s[-1] : 0;
-        if (strncmp(s, "ANS", 3) == 0 && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3]) && n + ans_len + 5 < size) {
+        if (strncmp(s, "ANS", 3) == 0 && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3])) {
+            if (answer_cut(ans) || n + ans_len + 5 >= size) {
+                ok = false;
+                break;
+            }
             if (word_char(before) || before == ')' || before == PI[0]) /* 2ANS */
                 out[n++] = '*';
             out[n++] = '(';
@@ -627,6 +645,7 @@ static void giac_text(const char *in, char *out, size_t size) {
             out[n++] = '*';
     }
     out[n] = 0;
+    return ok;
 }
 
 /* An operator typed first on an empty line works on the last answer:
@@ -799,46 +818,23 @@ static void leading_zeros(char *s, size_t size) {
 
 /* The line evaluated, and its answer added to the history; decimal (R/S):
  * as a decimal number, through evalf. */
-/* The lines that stored something (x:=5, f(x):=x^2), as Giac read them,
- * the last per name: the session replays them at the next start. */
-static char *defs[SESSION_DEFS_MAX];
-static int def_count;
-
-static void drop_def(int i) {
-    free(defs[i]);
-    memmove(defs + i, defs + i + 1, sizeof(defs[0]) * (size_t) (def_count - i - 1));
-    def_count--;
-}
-
-static void note_definition(const char *text) {
-    char name[64], other[64];
-    bool call;
-    if (!complete_definition(text, name, sizeof(name), &call))
-        return;
-    for (int i = 0; i < def_count; i++)
-        if (complete_definition(defs[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
-            drop_def(i);
-            break;
-        }
-    if (def_count == SESSION_DEFS_MAX) /* the oldest goes */
-        drop_def(0);
-    if ((defs[def_count] = copy(text)) != NULL)
-        def_count++;
-}
-
 static void evaluate_from(const char *in, bool decimal, bool console) {
     draw("Working... EXIT stops");
     static char text[LINE_MAX * 4 + ANSWER_MAX * 2 + 8];
+    bool ok;
     if (decimal) {
         strcpy(text, "evalf(");
-        giac_text(in, text + 6, sizeof(text) - 7);
+        ok = giac_text(in, text + 6, sizeof(text) - 7);
         strcat(text, ")");
     } else
-        giac_text(in, text, sizeof(text));
-    uint32_t ms = giac_bridge_eval(text, answer, sizeof(answer));
-    leading_zeros(answer, sizeof(answer));
-    complete_note_line(in);
-    note_definition(text);
+        ok = giac_text(in, text, sizeof(text));
+    uint32_t ms = 0;
+    if (ok) {
+        ms = giac_bridge_eval(text, answer, sizeof(answer));
+        leading_zeros(answer, sizeof(answer));
+    } else
+        snprintf(answer, sizeof(answer), "Error: ANS is too long to use");
+    complete_note_line(in); /* what it stores, saved as its value (session_save()) */
     /* The EXIT that stopped it is still down: let go first, or it would
      * count again, and on the empty line leave the CAS. */
     swallow_key();
@@ -846,6 +842,8 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
+    if (ok)
+        hold_value(in);
 }
 
 static bool plot_command(const char *in);
@@ -939,8 +937,7 @@ static void clear_what(bool stack) {
         char out[64];
         giac_bridge_eval("rm_all_vars()", out, sizeof(out));
         complete_forget();
-        while (def_count > 0)
-            drop_def(def_count - 1);
+        forget_held();
     }
 }
 
@@ -1060,9 +1057,18 @@ static bool browse_stack(void) {
             browse.sel++;
             repeat_arrow = true;
         } else if (code == HPK_ENTER) {
-            clear_line();
-            type(was_shift ? history[browse.sel].out : history[browse.sel].in);
-            browse.on = false;
+            const char *text = was_shift ? history[browse.sel].out : history[browse.sel].in;
+            if ((int) strlen(text) > LINE_MAX) { /* a long answer: said, not dropped without a word */
+                swallow_key();
+                if (ui_dialog(&cas_ui, PX_UI_ICON_NOTE, "Too long for the line.", "OK", NULL) == PX_UI_QUIT) {
+                    browse.on = false;
+                    return false;
+                }
+            } else {
+                clear_line();
+                type(text);
+                browse.on = false;
+            }
         } else if (code == HPK_BSP) { /* this entry dropped */
             free(history[browse.sel].in);
             free(history[browse.sel].out);
@@ -1640,7 +1646,7 @@ static bool plot_line(void) {
         evaluate(line, false);
         clear_line();
     }
-    if (history_count == 0 || history[history_count - 1].out == NULL)
+    if (history_count == 0 || answer_cut(history[history_count - 1].out))
         return true;
     const char *x = history[history_count - 1].out;
     return plot(&x, 1);
@@ -1651,9 +1657,9 @@ static bool plot_entries(int sel) {
     const char *answers[GRAPH_MAX];
     int n = 0;
     for (int i = 0; i < history_count && n < GRAPH_MAX; i++)
-        if (history[i].marked && history[i].out != NULL)
+        if (history[i].marked && !answer_cut(history[i].out))
             answers[n++] = history[i].out;
-    if (n == 0 && history[sel].out != NULL)
+    if (n == 0 && !answer_cut(history[sel].out))
         answers[n++] = history[sel].out;
     for (int i = 0; i < history_count; i++)
         history[i].marked = false;
@@ -1682,7 +1688,8 @@ static bool plot_command(const char *in) {
         snprintf(range, sizeof(range), "%.*s", end != NULL ? (int) (end - r) : (int) strlen(r), r);
     }
     static char text[LINE_MAX * 4 + 1];
-    giac_text(first, text, sizeof(text));
+    if (!giac_text(first, text, sizeof(text)))
+        return false; /* evaluated as a line instead: it says why */
     giac_bridge_eval(text, answer, sizeof(answer));
     const char *eq = strstr(range, "="), *dots = strstr(range, "..");
     if (eq != NULL && dots != NULL && dots > eq) {
@@ -1728,39 +1735,124 @@ static void flash_job(void *param) {
     flash_range_program(j->offset, j->data, j->len);
 }
 
-static void session_save(void) {
+/* The variables and functions stored this session (complete.h remembers
+ * their names) as what they hold now, name:=value (session_definition()):
+ * replaying the lines that stored them could give another value (a:=1,
+ * b:=a+1, a:=5: b is 2, not 6), or run a long one again. Their texts
+ * malloc'd, into defs; how many. */
+static int saved_definitions(char **defs) {
+    int n = 0;
+    for (int i = 0; i < complete_var_count() && n < SESSION_DEFS_MAX; i++) {
+        const char *name = complete_var(i);
+        giac_bridge_value(name, answer, sizeof(answer));
+        size_t size = strlen(name) + strlen(answer) + 4;
+        char *text = malloc(size);
+        if (text != NULL && session_definition(name, answer, text, size))
+            defs[n++] = text;
+        else
+            free(text);
+    }
+    return n;
+}
+
+/* The session read at the start (session_load()): its texts are in flash,
+ * in the slot the next save doesn't write. NULL before, or if none. */
+static const session_t *loaded;
+static bool session_ready; /* loaded (or none was there): a save now loses nothing */
+
+/* The session saved. ask_giac false when memory has run out (Giac can't be
+ * asked what the definitions hold): the definitions as held (hold()), and
+ * marked as a restart's. */
+/* What each stored name holds, as saved_definitions() writes it, kept up
+ * to date after each line that stores one (hold_value()): what a save
+ * has when Giac can't be asked (memory has run out). */
+static char *def_texts[SESSION_DEFS_MAX];
+static int def_text_count;
+
+static void hold(const char *text) {
+    char name[64], other[64];
+    bool call;
+    if (!complete_definition(text, name, sizeof(name), &call))
+        return;
+    for (int i = 0; i < def_text_count; i++)
+        if (complete_definition(def_texts[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
+            free(def_texts[i]);
+            memmove(def_texts + i, def_texts + i + 1, sizeof(def_texts[0]) * (size_t) (def_text_count - i - 1));
+            def_text_count--;
+            break;
+        }
+    if (def_text_count == SESSION_DEFS_MAX) { /* the oldest goes */
+        free(def_texts[0]);
+        memmove(def_texts, def_texts + 1, sizeof(def_texts[0]) * (SESSION_DEFS_MAX - 1));
+        def_text_count--;
+    }
+    if ((def_texts[def_text_count] = copy(text)) != NULL)
+        def_text_count++;
+}
+
+/* The line stored something: what that name holds now, held. */
+static void hold_value(const char *line) {
+    char name[64];
+    bool call;
+    if (!complete_definition(line, name, sizeof(name), &call))
+        return;
+    giac_bridge_value(name, answer, sizeof(answer));
+    size_t size = strlen(name) + strlen(answer) + 4;
+    char *text = malloc(size);
+    if (text != NULL && session_definition(name, answer, text, size))
+        hold(text);
+    free(text);
+}
+
+static void forget_held(void) {
+    while (def_text_count > 0)
+        free(def_texts[--def_text_count]);
+}
+
+static void session_save(bool ask_giac) {
     static session_t s;
     memset(&s, 0, sizeof(s));
     s.seq = session_seq + 1;
     giac_bridge_get_modes(&s.modes);
     s.math_display = math_display;
     s.axis_mini = graph_axis_mini;
+    s.restarted = !ask_giac;
+    char *defs[SESSION_DEFS_MAX];
+    int def_count = ask_giac ? saved_definitions(defs) : 0;
     for (int i = 0; i < def_count; i++)
         s.defs[s.def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
-    for (int i = 0; i < history_count; i++)
-        if (history[i].in != NULL && history[i].out != NULL) {
-            s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
-            s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
-        }
-    /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
-     * stack entries then. */
-    static const size_t sizes[] = {SLOT_SIZE, 16 * 1024, 4 * 1024};
-    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++) {
-        uint8_t *buf = malloc(sizes[k]);
-        if (buf == NULL)
-            continue;
-        size_t n = session_pack(&s, buf, sizes[k]);
-        if (n > 0) {
-            draw("Saving...");
-            size_t len = (n + FLASH_PAGE_SIZE - 1) & ~(size_t) (FLASH_PAGE_SIZE - 1);
-            memset(buf + n, 0xFF, len - n);
-            flash_job_t j = {FLASH_CAS_SESSION_OFFSET + (s.seq % 2) * SLOT_SIZE, buf, len};
-            if (flash_safe_execute(flash_job, &j, 2000) == PICO_OK)
-                session_seq = s.seq;
-        }
-        free(buf);
-        return;
+    for (int i = 0; !ask_giac && i < def_text_count; i++)
+        s.defs[s.def_count++] = (session_text_t) {def_texts[i], (int) strlen(def_texts[i])};
+    for (int i = 0; i < history_count; i++) {
+        s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
+        s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
     }
+    /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
+     * stack entries then. With none to spare (memory has run out), the
+     * screen's: drawn again at the start. */
+    draw(ask_giac ? "Saving..." : "Out of memory: restarting");
+    static const size_t sizes[] = {SLOT_SIZE, 16 * 1024, 4 * 1024};
+    uint8_t *buf = NULL;
+    size_t size = 0;
+    for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]) && buf == NULL; k++)
+        buf = malloc(size = sizes[k]);
+    bool screen = buf == NULL;
+    if (screen) {
+        buf = (uint8_t *) display_fb;
+        size = FB_SIZE & ~(size_t) (FLASH_PAGE_SIZE - 1);
+    }
+    size_t n = session_pack(&s, buf, size);
+    if (n > 0) {
+        size_t len = (n + FLASH_PAGE_SIZE - 1) & ~(size_t) (FLASH_PAGE_SIZE - 1);
+        memset(buf + n, 0xFF, len - n);
+        flash_job_t j = {FLASH_CAS_SESSION_OFFSET + (s.seq % 2) * SLOT_SIZE, buf, len};
+        if (flash_safe_execute(flash_job, &j, 2000) == PICO_OK)
+            session_seq = s.seq;
+    }
+    if (!screen)
+        free(buf);
+    for (int i = 0; i < def_count; i++)
+        free(defs[i]);
 }
 
 /* A text from the slot, 0-terminated (malloc'd). */
@@ -1781,17 +1873,18 @@ static void session_load(void) {
     if (!ok_a && !ok_b)
         return;
     const session_t *s = !ok_b || (ok_a && (int32_t) (a.seq - b.seq) > 0) ? &a : &b;
+    loaded = s;
     session_seq = s->seq;
     giac_bridge_set_modes(&s->modes);
     math_display = s->math_display;
     graph_axis_mini = s->axis_mini;
-    for (int i = 0; i < s->def_count; i++) { /* stored again, in order */
+    for (int i = 0; i < s->def_count; i++) { /* name:=value, stored again */
         char *text = text_copy(s->defs[i]);
         if (text == NULL)
             continue;
         giac_bridge_eval(text, answer, sizeof(answer));
         complete_note_line(text);
-        note_definition(text);
+        hold(text);
         free(text);
     }
     for (int i = 0; i < s->history_count; i++) {
@@ -1801,6 +1894,19 @@ static void session_load(void) {
         free(in);
         free(out);
     }
+}
+
+/* Memory ran out with nothing left to give up (giac_bridge.h): the
+ * session saved (unless it isn't loaded yet: that would lose it), the
+ * definitions as held, and this program again, straight from the PX's start (cas.h);
+ * it says so then (cas_loop()). */
+void giac_bridge_out_of_memory(void) {
+    if (session_ready)
+        session_save(false);
+    CAS_HANDOFF = CAS_HANDOFF_TO_CAS;
+    watchdog_reboot(0, 0, 0);
+    while (true)
+        tight_loop_contents();
 }
 
 /* The battery's reading waits out a tone's sag (battery.c); the CAS has no
@@ -1823,7 +1929,10 @@ static void cas_loop(void) {
     draw("Starting Giac...");
     giac_bridge_init();
     session_load();
-    draw(NULL);
+    session_ready = true;
+    /* After such a restart, said on the line until a key. */
+    const char *notice = loaded != NULL && loaded->restarted ? "Restarted: memory ran out" : NULL;
+    draw(notice);
 
     /* The EXIT press that may still be down from starting it: let go first. */
     uint8_t row, col;
@@ -1843,8 +1952,10 @@ static void cas_loop(void) {
             last_key = time_us_64();
             changed = true;
         }
-        if (changed)
+        if (changed) {
+            notice = NULL;
             draw(NULL);
+        }
         if (time_to_turn_off())
             leave();
         /* The gauge, every few seconds while nothing happens: drawn only
@@ -1857,7 +1968,7 @@ static void cas_loop(void) {
             int level = battery_level();
             if (level != gauge_shown) {
                 gauge_shown = level;
-                draw(NULL);
+                draw(notice);
             }
         }
         if (!changed)

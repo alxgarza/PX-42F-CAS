@@ -20,7 +20,7 @@ cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=
     -I . -I giac_glue tests/test_console.c console.c complete.c -o build/tests/test_console
 build/tests/test_console
 cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session
+    -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session -lm
 build/tests/test_session
 # The graphs: PX-Graph's own tests of its evaluator and analysis, and
 # Giac's text read by them.

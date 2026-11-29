@@ -121,11 +121,12 @@ from a script.
 ## Measured (V1 board, Nov 2026)
 
 4.2 MB of flash (of the CAS's 5 MB), 78 KB of fixed RAM (a 32 KB stack for
-Giac among it), about 435 KB of heap. Everyday algebra (factor, int, solve,
+Giac among it), 382 KB of heap. Everyday algebra (factor, int, solve,
 desolve, limit, series, 100!) takes under 0.2 s and under 15 KB of heap;
-`expand((x+y+z+t)^11)` fits, `^12` fills the heap and Giac stops itself with
-"Out of memory" (its `stackptr` is set 24 KB below the heap's top), the next
-line working again. Not yet: long floats (`evalf(pi,100)`: Giac's libbf to
+`expand((x+y+z+t)^11)` fits (~370 KB), factorials go to 3000! (9.8 s) and
+lists to 4096 items. When memory runs out Giac is stopped; if it can't stop
+in time (`^12`), the CAS saves its session and restarts ("Restarted: memory
+ran out"), the stack and definitions kept. Not yet: long floats (`evalf(pi,100)`: Giac's libbf to
 add), saving the session, a power-down of its own (10 minutes without a key,
 back to Plus42, whose Sleep Timer turns it off).
 

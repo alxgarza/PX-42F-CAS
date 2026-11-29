@@ -70,7 +70,11 @@ int main(void) {
     }
     expect("v0", "");
     expect("v39", "v39");
-    complete_note_line("averyveryverylongname:=1"); /* too long to keep */
+    if (complete_var_count() != 32 || strcmp(complete_var(0), "v8") != 0 || strcmp(complete_var(31), "v39") != 0) {
+        printf("FAIL the names, the oldest first\n");
+        failures++;
+    }
+    complete_note_line("averyveryverylongnameofavariable_123456:=1"); /* too long to keep */
     expect("avery", "");
 
     printf(failures ? "%d failed\n" : "complete: all passed\n", failures);
