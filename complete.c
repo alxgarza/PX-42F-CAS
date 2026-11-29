@@ -31,6 +31,15 @@ static bool starts_with(const char *name, const char *prefix) {
     return true;
 }
 
+int complete_name_start(const char *line, int pos) {
+    int start = pos;
+    while (start > 0 && name_char(line[start - 1]))
+        start--;
+    while (start < pos && !isalpha((unsigned char) line[start]))
+        start++;
+    return start < pos ? start : -1;
+}
+
 int complete_find(const char *prefix, completion_t *out, int max) {
     int n = 0;
     for (int i = 0; i < var_count; i++)

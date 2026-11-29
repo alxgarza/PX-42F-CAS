@@ -13,6 +13,10 @@ typedef struct {
     bool call; /* a function: "(" goes after it */
 } completion_t;
 
+/* Where the name ending at pos in line starts (a name starts with a
+ * letter: in 2x it's x), or -1 if none ends there. */
+int complete_name_start(const char *line, int pos);
+
 /* What starts with prefix (case not counted: FAC finds factor), up to max:
  * how many there are in all (more than max: only max written). */
 int complete_find(const char *prefix, completion_t *out, int max);

@@ -6,13 +6,12 @@
 #include <string.h>
 
 #include "complete.h"
+#include "line.h"
 
 #define LINE_MAX    400
 #define HISTORY     16
 #define LIST_MAX    64 /* names TAB lists at most */
 #define LIST_WIDTH  78
-#define PI_CODE     7  /* the font's pi and not-equal (cas_main.c's PI, NE) */
-#define NE_CODE     12
 
 static void (*out)(const char *s);
 static char line[LINE_MAX + 1];
@@ -35,7 +34,7 @@ static void show(const char *s) {
     char buf[64];
     int n = 0;
     for (; *s != 0; s++) {
-        const char *u = *s == PI_CODE ? "\xCF\x80" : *s == NE_CODE ? "\xE2\x89\xA0" : NULL;
+        const char *u = *s == PI[0] ? "\xCF\x80" : *s == NE[0] ? "\xE2\x89\xA0" : NULL;
         if (n > (int) sizeof(buf) - 4) {
             buf[n] = 0;
             out(buf);
@@ -111,12 +110,8 @@ static void help(void) {
 
 /* TAB: the name ending at the cursor completed. */
 static void complete(void) {
-    int start = pos;
-    while (start > 0 && (isalnum((unsigned char) line[start - 1]) || line[start - 1] == '_'))
-        start--;
-    while (start < pos && !isalpha((unsigned char) line[start])) /* 2x: the name is x */
-        start++;
-    if (start == pos) {
+    int start = complete_name_start(line, pos);
+    if (start < 0) {
         out("\a");
         return;
     }
@@ -242,9 +237,9 @@ const char *console_feed(int c) {
             return NULL;
         utf8_want = 0;
         if (utf8_len == 2 && utf8[0] == 0xCF && utf8[1] == 0x80)
-            insert(PI_CODE);
+            insert(PI[0]);
         else if (utf8_len == 3 && utf8[0] == 0xE2 && utf8[1] == 0x89 && utf8[2] == 0xA0)
-            insert(NE_CODE);
+            insert(NE[0]);
         else
             out("\a");
         return NULL;

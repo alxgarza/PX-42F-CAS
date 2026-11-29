@@ -83,6 +83,7 @@ add_executable(PX-42F-CAS
         giac_glue/platform_stubs.c
         giac_glue/bigprint.c
         complete.c
+        line.c
         session.c
         graph/graph.c
         graph/expr.c

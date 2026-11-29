@@ -77,6 +77,18 @@ int main(void) {
     complete_note_line("averyveryverylongnameofavariable_123456:=1"); /* too long to keep */
     expect("avery", "");
 
+    /* where the name before the cursor starts */
+    static const struct {
+        const char *line;
+        int pos, want;
+    } starts[] = {{"2x", 2, 1}, {"fac", 3, 0}, {"x+", 2, -1}, {"", 0, -1}, {"a_b1", 4, 0}, {"12", 2, -1},
+                  {"sin(x", 5, 4}, {"factor(x", 3, 0}, {"_x", 2, 1}};
+    for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]); i++)
+        if (complete_name_start(starts[i].line, starts[i].pos) != starts[i].want) {
+            printf("FAIL name start: %s at %d\n", starts[i].line, starts[i].pos);
+            failures++;
+        }
+
     printf(failures ? "%d failed\n" : "complete: all passed\n", failures);
     return failures != 0;
 }

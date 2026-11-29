@@ -59,6 +59,7 @@
 #include "icons.h"
 #include "keyboard.h"
 #include "keymap.h"
+#include "line.h"
 #include "session.h"
 #include "tusb.h"
 #include "mathview.h"
@@ -312,11 +313,6 @@ typedef struct {
     const char *tab, *text;
 } soft_t;
 
-/* PI is typed as the font's pi (code 7) and given to Giac as "pi"
- * (giac_text()). */
-#define PI "\x07"
-/* Not equal, the same way: the font's code 12, Giac's "!=". */
-#define NE "\x0c"
 
 /* The top row's menus, one after another: MORE, the last tab of each (the
  * XEQ key), shows the next (SHIFT then MORE the one before); EXIT on an
@@ -629,70 +625,12 @@ static const soft_t *top_row(void) {
     return menu == 0 && shift && !alpha ? menu_printed_shift : menus[menu];
 }
 
-/* A character a name or number is made of (pi next to one needs a "*":
- * "2pi" isn't Giac's). */
-static bool word_char(char c) {
-    return c == '_' || (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z');
-}
-
-/* The line as Giac reads it: the font's pi as "pi", with "*" where it
- * touches a number, a name, another pi or a parenthesis; ANS (an operator
- * typed first on an empty line, as a calculator's stack) as the last
- * answer, in parentheses. Too long for out: cut, and Giac says what's
- * wrong with it. False if it uses an ANS that was cut (giac_bridge_eval())
- * or doesn't fit: a wrong number, not one to go on with. */
-static bool answer_cut(const char *s) {
-    size_t n = strlen(s);
-    return n >= 3 && strcmp(s + n - 3, "...") == 0;
-}
-
+/* The line as Giac reads it (line_to_giac()): ANS the last answer, I the
+ * setting's. False: an ANS that can't be used. */
 static bool giac_text(const char *in, char *out, size_t size) {
-    const char *ans = history_count > 0 ? history[history_count - 1].out : "0";
-    size_t n = 0, ans_len = strlen(ans);
     giac_modes_t m;
     giac_bridge_get_modes(&m);
-    bool ok = true;
-    for (const char *s = in; *s != 0 && n + 5 < size; s++) {
-        char before = s > in ? s[-1] : 0;
-        if (strncmp(s, "ANS", 3) == 0 && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3])) {
-            if (answer_cut(ans) || n + ans_len + 5 >= size) {
-                ok = false;
-                break;
-            }
-            if (word_char(before) || before == ')' || before == PI[0]) /* 2ANS */
-                out[n++] = '*';
-            out[n++] = '(';
-            memcpy(out + n, ans, ans_len);
-            n += ans_len;
-            out[n++] = ')';
-            if (s[3] == '(') /* a pi after has its own */
-                out[n++] = '*';
-            s += 2;
-            continue;
-        }
-        /* With Use i, a lone I (ALPHA's capitals) is i: 56+8I. */
-        if (*s == 'I' && m.use_i && !word_char(before) && !word_char(s[1])) {
-            out[n++] = 'i';
-            continue;
-        }
-        if (*s == NE[0]) {
-            memcpy(out + n, "!=", 2);
-            n += 2;
-            continue;
-        }
-        if (*s != PI[0]) {
-            out[n++] = *s;
-            continue;
-        }
-        if (word_char(before) || before == ')' || before == PI[0])
-            out[n++] = '*';
-        memcpy(out + n, "pi", 2);
-        n += 2;
-        if (word_char(s[1]) || s[1] == '(')
-            out[n++] = '*';
-    }
-    out[n] = 0;
-    return ok;
+    return line_to_giac(in, history_count > 0 ? history[history_count - 1].out : "0", m.use_i != 0, out, size);
 }
 
 /* An operator typed first on an empty line works on the last answer:
@@ -841,28 +779,6 @@ static const char *alpha_text(int ch) {
     }
 }
 
-/* Giac prints decimals without the 0 before the point (.333333333): put
- * back wherever a point starts a number, outside strings, as far as the
- * buffer has room. */
-static void leading_zeros(char *s, size_t size) {
-    size_t len = strlen(s);
-    bool quoted = false;
-    for (size_t i = 0; i < len; i++) {
-        if (s[i] == '"')
-            quoted = !quoted;
-        if (quoted || s[i] != '.' || !(s[i + 1] >= '0' && s[i + 1] <= '9'))
-            continue;
-        if (i > 0 && (word_char(s[i - 1]) || s[i - 1] == ')' || s[i - 1] == ']' || s[i - 1] == '.'))
-            continue;
-        if (len + 2 > size)
-            return;
-        memmove(s + i + 1, s + i, len - i + 1);
-        s[i] = '0';
-        len++;
-        i++;
-    }
-}
-
 /* The line evaluated, and its answer added to the history; decimal (R/S):
  * as a decimal number, through evalf. */
 static void evaluate_from(const char *in, bool decimal, bool console) {
@@ -878,7 +794,7 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     uint32_t ms = 0;
     if (ok) {
         ms = giac_bridge_eval(text, answer, sizeof(answer));
-        leading_zeros(answer, sizeof(answer));
+        line_leading_zeros(answer, sizeof(answer));
     } else
         snprintf(answer, sizeof(answer), "Error: ANS is too long to use");
     complete_note_line(in); /* what it stores, saved as its value (session_save()) */
@@ -901,37 +817,6 @@ static void evaluate(const char *in, bool decimal) {
     evaluate_from(in, decimal, false);
 }
 
-/* Where a sum's + or - (not a sign, not an exponent's: 1e-5), or an
- * equation's or list's =, <, >, !=, comma, is outside every parenthesis
- * and bracket in s[from..] (a minus in front would bind tighter): -1 none. */
-static int top_level_op(const char *s, int from) {
-    int depth = 0;
-    for (int i = from; s[i] != 0; i++) {
-        char c = s[i];
-        if (c == '(' || c == '[')
-            depth++;
-        else if (c == ')' || c == ']')
-            depth--;
-        else if (depth == 0 && i > from && strchr("+-=<>,;" NE, c) != NULL &&
-                 !(s[i - 1] == 'e' && i >= 2 && s[i - 2] >= '0' && s[i - 2] <= '9'))
-            return i;
-    }
-    return -1;
-}
-
-/* s[from] is "(" and its ")" is s's last character. */
-static bool wrapped(const char *s, int from) {
-    int len = (int) strlen(s), depth = 0;
-    if (s[from] != '(' || len == 0 || s[len - 1] != ')')
-        return false;
-    for (int i = from; i < len; i++) {
-        depth += s[i] == '(' ? 1 : s[i] == ')' ? -1 : 0;
-        if (depth == 0 && i < len - 1)
-            return false;
-    }
-    return true;
-}
-
 /* CHS: the line's sign changed, -(...) around it or taken off again (on
  * an empty line, the last answer's: -ANS). */
 static void change_sign(void) {
@@ -942,23 +827,10 @@ static void change_sign(void) {
         }
         type("ANS");
     }
-    char was[LINE_MAX + 1];
-    strcpy(was, line);
+    char now[LINE_MAX + 1];
+    line_negated(line, now, LINE_MAX);
     clear_line();
-    if (was[0] == '-' && wrapped(was, 1)) { /* -(...): the parentheses go too */
-        was[strlen(was) - 1] = 0;
-        type(was + 2);
-    } else if (was[0] == '-' && top_level_op(was, 1) < 0)
-        type(was + 1);
-    else if (top_level_op(was, 0) < 0 && (int) strlen(was) < LINE_MAX) {
-        type("-");
-        type(was);
-    } else if ((int) strlen(was) + 3 <= LINE_MAX) {
-        type("-(");
-        type(was);
-        type(")");
-    } else
-        type(was);
+    type(now);
 }
 
 /* The newest n answers (the stack's top) gone. */
@@ -1006,18 +878,8 @@ static bool wait_key(uint8_t *row, uint8_t *col) {
     return true;
 }
 
-/* Where the name ending at the cursor starts (2x: the name is x), or -1. */
-static int name_at_cursor(void) {
-    int start = cursor;
-    while (start > 0 && (isalnum((unsigned char) line[start - 1]) || line[start - 1] == '_'))
-        start--;
-    while (start < cursor && !isalpha((unsigned char) line[start]))
-        start++;
-    return start < cursor ? start : -1;
-}
-
 static bool complete_name(void) {
-    int start = name_at_cursor();
+    int start = complete_name_start(line, cursor);
     if (start < 0 || !pick_find(start))
         return true;
     if (pick.n == 1) {
@@ -1694,7 +1556,7 @@ static bool plot_line(void) {
         evaluate(line, false);
         clear_line();
     }
-    if (history_count == 0 || answer_cut(history[history_count - 1].out))
+    if (history_count == 0 || line_answer_cut(history[history_count - 1].out))
         return true;
     const char *x = history[history_count - 1].out;
     return plot(&x, 1);
@@ -1705,9 +1567,9 @@ static bool plot_entries(int sel) {
     const char *answers[GRAPH_MAX];
     int n = 0;
     for (int i = 0; i < history_count && n < GRAPH_MAX; i++)
-        if (history[i].marked && !answer_cut(history[i].out))
+        if (history[i].marked && !line_answer_cut(history[i].out))
             answers[n++] = history[i].out;
-    if (n == 0 && !answer_cut(history[sel].out))
+    if (n == 0 && !line_answer_cut(history[sel].out))
         answers[n++] = history[sel].out;
     for (int i = 0; i < history_count; i++)
         history[i].marked = false;

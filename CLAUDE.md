@@ -87,7 +87,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   - Why not a reserve big enough for a 32 KB list block: `^11` needs ~370 KB of the 382; a 33 KB reserve left it
     no room. The cost line's "most" is the peak in use during that line.
 - Long answers: `giac_bridge_eval()` cuts one that doesn't fit (`ANSWER_MAX`, 4096) and ends it in "..."
-  (`2000!` cut is still a number, a wrong one); `giac_text()` refuses a cut ANS ("Error: ANS is too long to use"),
+  (`2000!` cut is still a number, a wrong one); `line_to_giac()` refuses a cut ANS ("Error: ANS is too long to use"),
   and plotting and the session skip cut answers.
 - Stopping: Giac's `control_c()` calls `back_key_pressed()` (KHICAS defined), which reads EXIT
   (`giac_glue/platform_stubs.c`). A held EXIT only counts once it's been up since the evaluation began
@@ -131,7 +131,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   where SHIFT is the menu's, only next), EXIT on an empty line back to the first. The first is the printed top
   row (Σ+ `sum(`, 1/x, √x, LOG, LN), with SHIFT what's printed above it (`menu_printed_shift`: ANS on Σ-, the user's choice, y^x x² 10^x
   e^x); then three of things no key has printed (x ( ) ^ i / , [ ] ; := / = ≠ < > !; ≠ is the font's code 12, `NE`, given to Giac as `!=`); then two of commands.
-  STO types `=` (equations need it). R/S evaluates as a decimal (`evalf(...)` around the line; an empty line: `ANS`), in ALPHA too. CHS changes the line's sign (`change_sign()`: `-` in front, or `-(...)` when a top-level + - = < > , would bind looser; the same undone). With Use i a lone `I` is given to Giac as `i` (`giac_text()`: Giac reads `8i` as `8*i`, but `I` is a variable, and ALPHA starts in capitals). SHIFT X<>Y (LASTx) types `ANS` (as SHIFT Σ+), SHIFT + the catalog, SHIFT MODES the
+  STO types `=` (equations need it). R/S evaluates as a decimal (`evalf(...)` around the line; an empty line: `ANS`), in ALPHA too. CHS changes the line's sign (`line_negated()`, line.c: `-` in front, or `-(...)` when a top-level + - = < > , would bind looser; the same undone). With Use i a lone `I` is given to Giac as `i` (`line_to_giac()`; after a number too, `8I`, not after a name, `x2I`: Giac reads `8i` as `8*i`, but `I` is a variable, and ALPHA starts in capitals). SHIFT X<>Y (LASTx) types `ANS` (as SHIFT Σ+), SHIFT + the catalog, SHIFT MODES the
   settings form (`settings()`, the HP Prime's CAS Settings in its order, the user's choice: each a Giac context setting
   through `giac_bridge_set_modes()` -- angle_mode, scientific_format (no Fixed in Giac), decimal_digits, integer_format,
   autosimplify (applied with `add_autosimplify()` in the bridge, only when not None: before, nothing was), approx_mode,
@@ -145,8 +145,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
 - A stack, as the user asked (the HP-42S's, X at the bottom = the history's last entry = ANS): R↓ rolls it down (X to the
   top), X<>Y swaps X and Y, BSP on an empty line drops X (`drop()`, as the HP 48), SHIFT R↓ is π (printed there);
   with text, BSP edits the line; SHIFT BSP (CLEAR) empties it, and on an empty line opens `clear_menu` (tabs CLST CLV BACK; CLST the stack, CLV `rm_all_vars()`: after `x:=5`, solve can't solve for x; each a dialog first); + - × ÷ ^ ! first on an empty line type
-  `ANS` and the operator, and `giac_text()` puts the last answer there in parentheses when it's evaluated (a recalled line uses the answer before it then). The quit dialog says "Quit CAS?".
-- Decimals get their 0 back (`leading_zeros()` on each answer: Giac prints `.333333333`), as the user asked.
+  `ANS` and the operator, and `line_to_giac()` (line.c) puts the last answer there in parentheses when it's evaluated (a recalled line uses the answer before it then). The quit dialog says "Quit CAS?".
+- Decimals get their 0 back (`line_leading_zeros()` on each answer: Giac prints `.333333333`), as the user asked.
 - The line has a cursor (`cursor`, the user's design, Nov 2026): `type()` inserts there, `delete_before()` is BSP,
   `clear_line()` empties it; ▲ ▼ move it, wrapping end to end (the user wanted the wrap: the way to the ends); held
   arrows repeat (`next_key()`: 0.4 s then every 80 ms, only when what they did set `repeat_arrow`; `swallow_key()`
@@ -157,7 +157,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   answer (what LASTx did), BSP drops it, SHIFT ▼ `ui_view_leave()` of its answer; the line shows "Stack n of N", the
   tab row a hint. It replaced recalling earlier lines with ▲ / SHIFT ▲: the stack is those lines, with answers.
 - Completion (`complete.c`, `tests/test_complete.c`): SHIFT then ▼ completes the name before the cursor
-  (`name_at_cursor()`), case not counted, from the `:=` names seen this session (`complete_note_line()`; Giac's `VARS()`
+  (`complete_name_start()`, the console's TAB too), case not counted, from the `:=` names seen this session (`complete_note_line()`; Giac's `VARS()`
   lists nothing in this build) then Giac's own sorted command table (`giac_bridge_name()`, `builtin_lexer_functions`,
   in flash; operators, capitalized inert forms, aliases (a name kept only when it's its function's own) and Giac's French
   names skipped -- those are functions of their own, nothing marks them, so `french[]` in the bridge lists 81 by hand
@@ -191,7 +191,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   marked ones; `plot(f[, x=a..b])` typed on the keys is graphed (`plot_command()`; on the console it's Giac's).
   Unverified on the hardware: Giac's speed a point, the screen through the stand-in.
 - π: typed and shown as the font's code 7, given to Giac as `pi` with `*` where it touches a name, number, π or
-  parenthesis (`giac_text()`). Font codes are the HP-42S's: 0 ÷, 1 ×, 2 √, 3 ∫, 5 Σ, 7 π, 94 `^` shown as ↑.
+  parenthesis (`line_to_giac()`). Font codes are the HP-42S's: 0 ÷, 1 ×, 2 √, 3 ∫, 5 Σ, 7 π, 94 `^` shown as ↑.
   (A √x tab once used 3 and showed ∫.)
 - The PX's standard screens (`ui.c`) through `cas_ui`, a `ui_port_t` (`port_key()` maps the matrix to places,
   matrix row 7 = `PX_KEY(col,5)`; the large font isn't linked, so everything but MINI is 8x12): the catalog's
