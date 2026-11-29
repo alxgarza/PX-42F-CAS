@@ -165,6 +165,15 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   terminal opens it (`stdio_usb_connected()`). Lines evaluated on the keys are shown there too, the line being typed
   drawn again after. `cas_run.py`'s `start()` skips the banner and sends `!COST ON`; `ask()` waits for the cost line
   and the prompt.
+- Screenshots from the device: the console's `!SCREENSHOT` (the PX's format: its `tools/screenshot.py` reads it) and
+  `!KEYS k1 k2 ...` (key names, `NAME*n` n times, `SHOT` a screenshot where it falls: the keys are queued for whatever
+  reads keys next, so a screen the console isn't read in -- the graph, a list -- can be shot too; a console line is
+  400 characters, the queue 256 keys). `tools/cas_shots.py SCRIPT OUTDIR [--site]` runs a script of `EVAL expr` /
+  `KEYS ... SHOT:name ...` steps and saves each PNG (`--site`: the website's 3x LCD style). The website's CAS pictures
+  were taken so (paxerlabs.com/px42f, the `#cas` section, `img/screens/cas-*.png`, `cas.gif` on its card); a restart
+  without leaving the CAS drops what the shots added to the stack.
+- The website: `../release/publish_downloads.py` uploads the CAS's `.uf2` with the firmware (`CAS` there); its manual
+  is uploaded by hand as `cas_manual.html` (scp to newgiga, the firmware's CLAUDE.md and memory say where).
 - `tools/cas_run.py 'expr' ...` (or `-f file`) evaluates over the USB console; start the CAS first
   (`tools/console.py '!CAS'` from the firmware repo). With the CAS up, the firmware's `!` commands don't exist:
   `!STATUS` comes back as Giac's `not(STATUS)`.

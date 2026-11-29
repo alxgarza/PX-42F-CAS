@@ -61,6 +61,7 @@
 #include "session.h"
 #include "tusb.h"
 #include "mathview.h"
+#include "pngwrite.h"
 #include "px_draw.h"
 #include "settings.h"
 
@@ -331,7 +332,36 @@ static bool held, repeat_arrow;
 static uint8_t held_row, held_col;
 static uint64_t repeat_at;
 
+/* Keys from the console's !KEYS (testing, the manual's and the website's
+ * screenshots): pressed in turn by whatever reads keys next, the screen's
+ * own loops included; SHOT among them saves the screen to the console as
+ * it is then (console_screenshot()). */
+#define INJECT_MAX 256
+#define INJECT_SHOT 0xFF
+static uint8_t inject_row[INJECT_MAX], inject_col[INJECT_MAX];
+static int inject_n, inject_i;
+
+static void console_screenshot(void);
+
+/* An injected key, or false: SHOTs on the way taken. */
+static bool injected_key(uint8_t *row, uint8_t *col) {
+    while (inject_i < inject_n) {
+        int i = inject_i++;
+        if (inject_row[i] == INJECT_SHOT) {
+            console_screenshot();
+            continue;
+        }
+        *row = inject_row[i];
+        *col = inject_col[i];
+        return true;
+    }
+    inject_n = inject_i = 0;
+    return false;
+}
+
 static bool next_key(uint8_t *row, uint8_t *col) {
+    if (injected_key(row, col))
+        return true;
     uint8_t r, c;
     bool down = keyboard_scan(&r, &c);
     uint64_t now = time_us_64();
@@ -1306,6 +1336,106 @@ static void console_write(const char *text) {
     fflush(stdout);
 }
 
+/* !KEYS: the keys by name, spaces between (F1-F6, STO RCL RDN SIN COS TAN
+ * ENTER SWAP CHS E BSP UP DOWN SHIFT EXIT RS, 0-9 DOT ADD SUB MUL DIV; one
+ * as NAME*n n times; SHOT a screenshot there), queued for whatever reads
+ * keys next. */
+static void console_keys(const char *names) {
+    static const struct {
+        const char *name;
+        int code;
+    } keys[] = {
+            {"F1", 1},     {"F2", 2},   {"F3", 3},     {"F4", 4},     {"F5", 5},    {"F6", 6},   {"XEQ", 6},
+            {"STO", 7},    {"RCL", 8},  {"RDN", 9},    {"SIN", 10},   {"COS", 11},  {"TAN", 12}, {"ENTER", 13},
+            {"SWAP", 14},  {"CHS", 15}, {"E", 16},     {"BSP", 17},   {"UP", 18},   {"7", 19},   {"8", 20},
+            {"9", 21},     {"DIV", 22}, {"DOWN", 23},  {"4", 24},     {"5", 25},    {"6", 26},   {"MUL", 27},
+            {"SHIFT", 28}, {"1", 29},   {"2", 30},     {"3", 31},     {"SUB", 32},  {"EXIT", 33}, {"0", 34},
+            {"DOT", 35},   {"RS", 36},  {"ADD", 37},
+    };
+    inject_n = inject_i = 0;
+    char name[12];
+    int len;
+    while (sscanf(names, " %11s%n", name, &len) == 1 && inject_n < INJECT_MAX) {
+        names += len;
+        /* NAME*n: n times (a line is 400 characters at most) */
+        int times = 1;
+        char *star = strchr(name, '*');
+        if (star != NULL) {
+            times = atoi(star + 1);
+            *star = 0;
+        }
+        if (strcmp(name, "SHOT") == 0) {
+            inject_row[inject_n++] = INJECT_SHOT;
+            continue;
+        }
+        int code = -1, row = -1, col = -1;
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++)
+            if (strcmp(name, keys[k].name) == 0)
+                code = keys[k].code;
+        for (int r = 0; r < KB_ROWS && code >= 0; r++)
+            for (int c = 0; c < KB_COLS; c++)
+                if (key_matrix[r][c] == code)
+                    row = r, col = c;
+        if (row < 0)
+            printf("!KEYS: no key %s\n", name);
+        for (; row >= 0 && times > 0 && inject_n < INJECT_MAX; times--) {
+            inject_row[inject_n] = (uint8_t) row;
+            inject_col[inject_n++] = (uint8_t) col;
+        }
+    }
+    printf("> ");
+}
+
+/* The screen to the console as a PNG in base64 between SCREENSHOT BEGIN
+ * and END, as the PX's !SCREENSHOT. */
+typedef struct {
+    uint8_t pending[3];
+    int pending_len;
+    char line[80];
+    int line_len;
+} base64_t;
+
+static void base64_group(base64_t *b) {
+    static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint32_t v = (uint32_t) b->pending[0] << 16 | (uint32_t) b->pending[1] << 8 | b->pending[2];
+    for (int i = 0; i < 4; i++)
+        b->line[b->line_len++] = i <= b->pending_len ? digits[(v >> (18 - 6 * i)) & 63] : '=';
+    b->pending_len = 0;
+    memset(b->pending, 0, sizeof(b->pending));
+}
+
+static void base64_line(base64_t *b) {
+    b->line[b->line_len] = 0;
+    puts(b->line);
+    b->line_len = 0;
+}
+
+static bool base64_write(void *ctx, const uint8_t *data, size_t len) {
+    base64_t *b = (base64_t *) ctx;
+    for (size_t i = 0; i < len; i++) {
+        b->pending[b->pending_len++] = data[i];
+        if (b->pending_len == 3) {
+            base64_group(b);
+            if (b->line_len == 76)
+                base64_line(b);
+        }
+    }
+    return true;
+}
+
+static void console_screenshot(void) {
+    static base64_t b;
+    memset(&b, 0, sizeof(b));
+    puts("SCREENSHOT BEGIN");
+    png_write_1bit((const uint8_t *) display_fb, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_STRIDE, base64_write, &b);
+    if (b.pending_len > 0)
+        base64_group(&b);
+    if (b.line_len > 0)
+        base64_line(&b);
+    puts("SCREENSHOT END");
+    fflush(stdout);
+}
+
 static bool console_poll(void) {
     static bool connected;
     bool now = stdio_usb_connected();
@@ -1315,6 +1445,15 @@ static bool console_poll(void) {
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         const char *in = console_feed(c);
+        if (in != NULL && strcmp(in, "!SCREENSHOT") == 0) { /* as the PX's: the PX's tools/screenshot.py reads it */
+            console_screenshot();
+            printf("> ");
+            return false;
+        }
+        if (in != NULL && strncmp(in, "!KEYS ", 6) == 0) {
+            console_keys(in + 6);
+            return false;
+        }
         if (in != NULL && strcmp(in, "!STATUS") == 0) { /* the CAS's own, as the PX's !STATUS */
             uint32_t used, peak;
             giac_bridge_heap(&used, &peak);
@@ -1384,6 +1523,17 @@ static uint32_t api_millis(void) {
 static uint64_t api_keys_down;
 
 static int api_key(int wait_ms) {
+    static int injected_up = -1; /* an injected key's release, next */
+    if (injected_up >= 0) {
+        int k = injected_up;
+        injected_up = -1;
+        return k | PX_KEY_RELEASED;
+    }
+    uint8_t ir, ic;
+    if (injected_key(&ir, &ic)) {
+        injected_up = ir == 7 ? PX_KEY(ic, 5) : PX_KEY(ir, ic);
+        return injected_up;
+    }
     uint64_t until = wait_ms < 0 ? UINT64_MAX : time_us_64() + (uint64_t) wait_ms * 1000;
     while (true) {
         uint64_t now = keyboard_held(), changed = now ^ api_keys_down;

@@ -649,15 +649,24 @@ static int graph(void) {
         follow = true; /* a pan turns it off (SHIFT, not a key of its own, leaves it) */
         int r = PX_KEY_ROW(k), c = PX_KEY_COL(k), digit = digit_of(k);
         if (k == K_STO && tracing) { /* the CAS's: the value onto its stack, and back there */
+            /* expr_format, not printf's %g: the calculator's printed 1E-16 as 0.0000000000000 */
             double x = isfinite(at) ? at : x_of(col), y = feval(t, x);
+            char n1[32], n2[32];
             if (isfinite(shade_a)) {
-                snprintf(g->push, (size_t) g->push_size, "%.15g", last_area);
-                snprintf(g->push_label, (size_t) g->label_size, "\x03Y%d %.6g..%.6g", t + 1, shade_a, shade_b);
+                expr_format(g->push, g->push_size, last_area, 12);
+                expr_format(n1, sizeof(n1), shade_a, 6);
+                expr_format(n2, sizeof(n2), shade_b, 6);
+                snprintf(g->push_label, (size_t) g->label_size, "\x03Y%d %s..%s", t + 1, n1, n2);
             } else if (isfinite(tangent_m)) {
-                snprintf(g->push, (size_t) g->push_size, "%.15g", last_slope);
-                snprintf(g->push_label, (size_t) g->label_size, "dY%d/dx at %.6g", t + 1, tangent_x);
+                expr_format(g->push, g->push_size, last_slope, 12);
+                expr_format(n1, sizeof(n1), tangent_x, 6);
+                snprintf(g->push_label, (size_t) g->label_size, "dY%d/dx at %s", t + 1, n1);
             } else {
-                snprintf(g->push, (size_t) g->push_size, "[%.15g,%.15g]", x, y);
+                if (fabs(y) < 1e-12 * (ymax - ymin))
+                    y = 0; /* rounding's, at a root found (as the trace shows it) */
+                expr_format(n1, sizeof(n1), x, 12);
+                expr_format(n2, sizeof(n2), y, 12);
+                snprintf(g->push, (size_t) g->push_size, "[%s,%s]", n1, n2);
                 snprintf(g->push_label, (size_t) g->label_size, "Y%d point", t + 1);
             }
             return 0;

@@ -604,9 +604,10 @@ static ext_t layout(int n, int level, bool draw, int x, int y) {
                 }
                 return (ext_t) {8 + e.w, e.asc + 2, e.desc};
             }
-            if (is_name(n, "exp") && count(a) == 1) { /* e to the power */
+            if (is_name(n, "exp") && count(a) == 1) { /* e to the power; exp(1) is e */
                 text(&r, "e", 1);
-                superscript(&r, a);
+                if (!(nodes[a].kind == K_NUM && nodes[a].len == 1 && nodes[a].s[0] == '1'))
+                    superscript(&r, a);
                 break;
             }
             if (is_name(n, "abs") && count(a) == 1) {

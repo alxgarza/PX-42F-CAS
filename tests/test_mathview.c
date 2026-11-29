@@ -94,6 +94,7 @@ int main(int argc, char **argv) {
     size_is("[[1,2],[3,4]]", 38, 27);
     size_is("f(x,y)", 48, 12);
     size_is("pi", 8, 12);     /* the fonts' pi, one character */
+    size_is("exp(1)", 8, 12); /* e alone, not e to the 1 */
     size_is("2*pi*sqrt(3)", 32, 14); /* 2 pi root 3, no dots */
     size_is("x*(x+1)", 50, 12);      /* x(x+1) */
     size_is("list[1,2]", 40, 12);    /* solve()'s list: [1,2] */
