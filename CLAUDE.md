@@ -56,6 +56,16 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   its own yet: the firmware's Sleep Timer turns it off after.
 - Core 1: everything (screen, keys, Giac) with a 32 KB stack (`core1_stack`; Giac recurses, 9 KB seen). Core 0:
   the USB console, where a typed line is evaluated as on the keys and printed with its cost (`[ms; heap]`).
+- The stack (Nov 29 2026): `size(string(product(k,k,1,10000)))` froze the calculator dead, USB too, only RESET
+  out. Giac printed a big integer into a buffer on the stack (`char s[l]`, l its digits: `string()` lifts the
+  10000-digit display limit to 1000000), 35662 bytes on 32 KB, over what's below `core1_stack` in RAM: the
+  session's buffers, then TinyUSB's `_cdcd_itf`. Measured with `!STATUS`'s "Giac's stack" (the stack filled with
+  `STACK_FILL` before core 1 starts): 5000 terms 18.9 KB, 7000 26.5 KB; now 6.2 KB for both, the buffers on the
+  heap (`gen.cc.patch`). And a guard: core 1's MSPLIM 512 bytes above the stack's bottom, so any overflow faults
+  before writing outside it; `isr_hardfault` (cas_main.c, either core) lifts the limit, leaves `FAULT_STACK` /
+  `FAULT_OTHER` in the watchdog's scratch[2] and restarts into the CAS, which says "Restarted: stack ran out" (or
+  "after a crash"). No save there (nothing is trusted in a fault): the session as last saved. Tried with a
+  deliberate recursion: restarted, USB back by itself.
 - Heap: all RAM the program doesn't use, 382 KB (`__end__` to `__HeapLimit`). Memory (`giac_bridge.cpp`, "memory";
   Nov 28-29 2026, each step measured on the calculator):
   - Giac's own `stackptr` check (an object above it = out of memory) is off (`SIZE_MAX`). It was wrong both ways:
@@ -91,6 +101,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `ifactor(100!+1)` froze the calculator for minutes with EXIT held (now stops in ~80 s worst case, tried).
 - `global.cc`: `kdisplay.h`'s printf takes one argument.
 - `prog.cc`: `SHA256_CTX`/`BYTE` without GMP.
+- `gen.cc`: `print_ZINT` and its hex, octal and binary sisters take their digits' buffer from the heap, not the
+  stack (a 10000! printed by `string()` overflowed Giac's 32 KB stack: see "The stack").
 - `gen.cc`: `print_DOUBLE_` asks `px_print_double()` (giac_bridge.cpp) first: while a value is saved, a decimal is
   written exactly as `evalf(M/2^K)` (`session_double()`). KhiCAS's `sprint_double` always keeps 9 digits (Digits
   doesn't change it), and printf's `%g` here gave garbage (pi read back as 8.6e97), so no printf.

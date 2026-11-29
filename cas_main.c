@@ -39,6 +39,7 @@
 #include "pico/stdlib.h"
 #include "hardware/clocks.h"
 #include "hardware/flash.h"
+#include "hardware/structs/scb.h"
 #include "hardware/watchdog.h"
 
 #include "alphakeys.h"
@@ -64,6 +65,52 @@
 #include "pngwrite.h"
 #include "px_draw.h"
 #include "settings.h"
+
+/* Giac recurses deeply (expressions are trees): a stack of its own on core
+ * 1. The deepest seen in tests was 9 KB. */
+#define STACK_WORDS (32 * 1024 / 4)
+static uint32_t core1_stack[STACK_WORDS];
+#define STACK_FILL 0x5AC5AC5Au /* the stack's words before core 1 starts: what's still so was never used */
+
+/* The stack's lowest 512 bytes are below its hardware limit (MSPLIM, set
+ * in cas_loop()): a push past the limit faults before it writes outside
+ * the stack. What's below it in RAM is the session's buffers and
+ * TinyUSB's state: printing 10000! (Giac's digits on the stack, 36 KB)
+ * overwrote them and the calculator froze, USB dead, RESET the only way
+ * out (Nov 2026). The bytes under the limit are the fault handler's. */
+#define STACK_GUARD 512
+
+/* A fault (a stack overflow above all), on either core: back into the
+ * CAS (cas.h), the watchdog's scratch[2] saying why (the PX's own crash
+ * report, which reads it too, only knows its own marks), the session as
+ * last saved. Nothing of Giac's or the heap's is trusted then. */
+#define FAULT_STACK 0x4B545343u /* "CSTK" */
+#define FAULT_OTHER 0x544C4643u /* "CFLT" */
+
+void __attribute__((used, noreturn)) fault_restart(void) {
+    bool overflow = (scb_hw->cfsr & (1u << 20)) != 0; /* UFSR's STKOF */
+    watchdog_hw->scratch[2] = overflow ? FAULT_STACK : FAULT_OTHER;
+    CAS_HANDOFF = CAS_HANDOFF_TO_CAS;
+    watchdog_reboot(0, 0, 0);
+    while (true)
+        tight_loop_contents();
+}
+
+/* The SDK's is a breakpoint: a hang. The limit is lifted first, so that
+ * fault_restart() can use the guard's bytes. */
+void __attribute__((naked)) isr_hardfault(void) {
+    __asm volatile("movs r0, #0\n"
+                   "msr msplim, r0\n"
+                   "b fault_restart\n");
+}
+
+/* The most of core 1's stack used so far, in bytes (!STATUS). */
+static uint32_t stack_used(void) {
+    int i = 0;
+    while (i < STACK_WORDS && core1_stack[i] == STACK_FILL)
+        i++;
+    return (uint32_t) (STACK_WORDS - i) * 4;
+}
 
 /* ===================== leaving ===================== */
 
@@ -1464,10 +1511,11 @@ static bool console_poll(void) {
             uint32_t used, peak;
             giac_bridge_heap(&used, &peak);
             int mv = battery_read_mv();
-            printf("clock: %lu MHz\nbattery: %d mV, level %d\nusb: %s\nsleep timer: %lu min\nheap: %lu KB in use\n> ",
+            printf("clock: %lu MHz\nbattery: %d mV, level %d\nusb: %s\nsleep timer: %lu min\nheap: %lu KB in use\n"
+                   "Giac's stack: %lu of %lu bytes at most\n> ",
                    (unsigned long) (clock_get_hz(clk_sys) / 1000000), mv, battery_level(),
                    on_usb() ? "a computer has it" : "no", (unsigned long) sleep_minutes,
-                   (unsigned long) (used / 1024));
+                   (unsigned long) (used / 1024), (unsigned long) stack_used(), (unsigned long) STACK_WORDS * 4);
             return false;
         }
         if (in != NULL) {
@@ -1917,12 +1965,8 @@ uint64_t speaker_last_tone_us(void) {
 
 /* ===================== the program ===================== */
 
-/* Giac recurses deeply (expressions are trees): a stack of its own on core
- * 1. The deepest seen in tests was 9 KB. */
-#define STACK_WORDS (32 * 1024 / 4)
-static uint32_t core1_stack[STACK_WORDS];
-
 static void cas_loop(void) {
+    __asm volatile("msr msplim, %0" : : "r"((uint32_t) core1_stack + STACK_GUARD));
     display_init();
     keyboard_init();
     console_init(console_write);
@@ -1930,8 +1974,13 @@ static void cas_loop(void) {
     giac_bridge_init();
     session_load();
     session_ready = true;
-    /* After such a restart, said on the line until a key. */
+    /* After such a restart, or a fault's (fault_restart()), said on the
+     * line until a key. */
     const char *notice = loaded != NULL && loaded->restarted ? "Restarted: memory ran out" : NULL;
+    if (watchdog_hw->scratch[2] == FAULT_STACK || watchdog_hw->scratch[2] == FAULT_OTHER) {
+        notice = watchdog_hw->scratch[2] == FAULT_STACK ? "Restarted: stack ran out" : "Restarted after a crash";
+        watchdog_hw->scratch[2] = 0;
+    }
     draw(notice);
 
     /* The EXIT press that may still be down from starting it: let go first. */
@@ -1986,6 +2035,8 @@ int main(void) {
         sleep_minutes = CAS_SLEEP_MINUTES;
     stdio_init_all(); /* the USB console: testing, and picotool's restart */
     flash_safe_execute_core_init(); /* core 1 parks this core to write the session */
+    for (int i = 0; i < STACK_WORDS; i++)
+        core1_stack[i] = STACK_FILL;
     multicore_launch_core1_with_stack(cas_loop, core1_stack, sizeof(core1_stack));
     while (true) {
         cpuclock_core0_before_sleep(); /* deep only during core 1's key wait */

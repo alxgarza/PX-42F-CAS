@@ -1,12 +1,13 @@
 --- a/gen.cc
 +++ b/gen.cc
-@@ -12843,10 +12843,15 @@
+@@ -12842,11 +12842,16 @@
+     sprint_int(buf,i);
    }
  }
- 
++
 +  /* PX-42F: d exactly into s, true, while giac_bridge_value() asks (giac_bridge.cpp) */
 +  extern "C" bool px_print_double(char * s,double d);
-+
+ 
    string print_DOUBLE_(double d,GIAC_CONTEXT){
  #if defined KHICAS && !defined NSPIRE_NEWLIB
      {
@@ -16,3 +17,43 @@
        sprint_double(s,d);
        return s;
      }
+@@ -13081,6 +13086,9 @@
+       return "Integer_too_large_for_display";
+ #if defined( VISUALC ) || defined( BESTA_OS )
+     ALLOCA(char, s, l); //s = ( char * )alloca( l );
++#elif defined KHICAS // PX-42F: on the heap, not the 32 KB stack (10000! is 35660 digits)
++    std::string sbuf(l, 0);
++    char * s=&sbuf[0];
+ #else
+     char s[l];
+ #endif
+@@ -13096,6 +13104,9 @@
+       return "Integer_too_large";
+ #if defined( VISUALC ) || defined( BESTA_OS )
+     ALLOCA(char, s, l);//char * s = ( char * )alloca( l );
++#elif defined KHICAS // PX-42F: on the heap, not the 32 KB stack (10000! is 35660 digits)
++    std::string sbuf(l, 0);
++    char * s=&sbuf[0];
+ #else
+     char s[l];
+ #endif
+@@ -13128,6 +13139,9 @@
+       return "Integer_too_large";
+ #if defined( VISUALC ) || defined( BESTA_OS )
+     ALLOCA(char, s, l);//char * s = ( char * )alloca( l );
++#elif defined KHICAS // PX-42F: on the heap, not the 32 KB stack (10000! is 35660 digits)
++    std::string sbuf(l, 0);
++    char * s=&sbuf[0];
+ #else
+     char s[l];
+ #endif
+@@ -13159,6 +13173,9 @@
+       return "Integer_too_large";
+ #if defined( VISUALC ) || defined( BESTA_OS )
+     ALLOCA(char, s, l);//char * s = ( char * )alloca( l );
++#elif defined KHICAS // PX-42F: on the heap, not the 32 KB stack (10000! is 35660 digits)
++    std::string sbuf(l, 0);
++    char * s=&sbuf[0];
+ #else
+     char s[l];
+ #endif
