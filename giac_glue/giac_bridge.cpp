@@ -144,6 +144,12 @@ extern "C" int px_exit_pressed(void) {
 
 static giac::context *ctx;
 static int simplify_level; /* Simplify (giac_modes_t); 0: answers as Giac gives them */
+/* Use i: line.c's, a lone I typed is i. Complex is Giac's complex_mode,
+ * which gives complex results: Use i was, and Complex was complex_variables
+ * (variables may be complex), which changed nothing a test showed (Nov 30
+ * 2026: solve(x^2+1=0,x) gave no solution with it, [i,-i] with
+ * complex_mode); the HP Prime's Complex is the box for complex results. */
+static int use_i;
 
 void giac_bridge_init(void) {
     stackptr = SIZE_MAX; /* off: memory is watched above */
@@ -219,9 +225,9 @@ void giac_bridge_get_modes(giac_modes_t *m) {
             m->integers = i;
     m->simplify = simplify_level;
     m->exact = !giac::approx_mode(ctx);
-    m->complex = giac::complex_variables(ctx);
+    m->complex = giac::complex_mode(ctx);
     m->sqrt = giac::withsqrt(ctx);
-    m->use_i = giac::complex_mode(ctx);
+    m->use_i = use_i;
     m->principal = !giac::all_trig_sol(ctx);
     m->increasing = giac::increasing_power(ctx);
     m->rec_eval = giac::eval_level(ctx);
@@ -240,9 +246,9 @@ void giac_bridge_set_modes(const giac_modes_t *m) {
     simplify_level = m->simplify;
     giac::autosimplify(simplifiers[m->simplify % 3], ctx);
     giac::approx_mode(!m->exact, ctx);
-    giac::complex_variables(m->complex != 0, ctx);
+    giac::complex_mode(m->complex != 0, ctx);
     giac::withsqrt(m->sqrt != 0, ctx);
-    giac::complex_mode(m->use_i != 0, ctx);
+    use_i = m->use_i != 0;
     giac::all_trig_sol(!m->principal, ctx);
     giac::increasing_power(m->increasing != 0, ctx);
     giac::eval_level(ctx) = m->rec_eval;

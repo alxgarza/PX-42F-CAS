@@ -698,7 +698,7 @@ static void draw_status(void) {
     giac_bridge_get_modes(&m);
     char left[32];
     snprintf(left, sizeof(left), "%s %s%s%s", angles[m.angle % 3], m.exact ? "EXACT" : "DECIMAL",
-             m.format == 1 ? " SCI" : m.format == 2 ? " ENG" : "", m.complex || m.use_i ? " CPLX" : "");
+             m.format == 1 ? " SCI" : m.format == 2 ? " ENG" : "", m.complex ? " CPLX" : "");
     display_fill_rect(0, 0, DISPLAY_WIDTH - 1, STATUS_H - 1, true);
     display_draw_string(&font_8x12, left, 2, 0, 0xFF);
     int x = DISPLAY_WIDTH - 19; /* icons.h's 18 x 10 gauge, a 1 px margin */

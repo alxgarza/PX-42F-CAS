@@ -96,7 +96,8 @@ cmake -S . -B build -G Ninja
   (tabs PAGE1 PAGE2 INFO). Page 1: Angle Measure,
   Number Format (standard, scientific, engineering) and Digits, Integers
   (decimal, hex, octal, binary), Simplify (none, minimum, maximum), Exact,
-  Complex, Use √, Use i (a lone capital I is i then: `56+8I`), Principal,
+  Complex (complex results: `solve(x^2+1=0,x)` gives `[i,-i]`), Use √, Use i
+  (a lone capital I typed is i then: `56+8I`), Principal,
   Increasing. Page 2: Recursive Evaluation / Replacement / Function,
   Epsilon, Probability, Newton, Math Display. Info: the build and the
   credits (Credits: all of them). For the session: they're back to the

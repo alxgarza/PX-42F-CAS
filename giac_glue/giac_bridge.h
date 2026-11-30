@@ -36,9 +36,9 @@ typedef struct {
     int integers;     /* 0 decimal, 1 hex, 2 octal, 3 binary (integer_format 10 16 8 2) */
     int simplify;     /* 0 none, 1 minimum (regroup), 2 maximum (simplify): autosimplify */
     int exact;        /* not approx_mode */
-    int complex;      /* complex_variables: variables may be complex */
+    int complex;      /* complex_mode: complex results (solve, factor), as the HP Prime's Complex */
     int sqrt;         /* withsqrt: quadratics factored with square roots */
-    int use_i;        /* complex_mode: i in answers (factoring, roots) */
+    int use_i;        /* the CAS's own, not Giac's: a lone capital I typed is i (line_to_giac()) */
     int principal;    /* not all_trig_sol: trig equations' principal solution */
     int increasing;   /* increasing_power: polynomials lowest power first */
     int rec_eval;     /* eval_level */

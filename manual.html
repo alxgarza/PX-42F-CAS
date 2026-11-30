@@ -94,7 +94,7 @@
   <div class="tabs"><span>Σ+</span><span>1/x</span><span>√x</span><span>LOG</span><span>LN</span><span>MORE</span></div>
 </div>
 <ul>
-  <li><strong>The status bar</strong>, at the top, shows how answers will come out: the angle (<code>RAD</code>, <code>DEG</code> or <code>GRD</code>), <code>EXACT</code> or <code>DECIMAL</code>, <code>SCI</code> or <code>ENG</code> when set, and <code>CPLX</code> when complex numbers are on. At the right: the keyboard's mode (<code>[#]</code>, <code>[a]</code> or <code>[A]</code>, see <a href="#alpha">ALPHA</a>), the SHIFT sign ↵ while SHIFT is on, and the battery.</li>
+  <li><strong>The status bar</strong>, at the top, shows how answers will come out: the angle (<code>RAD</code>, <code>DEG</code> or <code>GRD</code>), <code>EXACT</code> or <code>DECIMAL</code>, <code>SCI</code> or <code>ENG</code> when set, and <code>CPLX</code> when Complex is on (complex results). At the right: the keyboard's mode (<code>[#]</code>, <code>[a]</code> or <code>[A]</code>, see <a href="#alpha">ALPHA</a>), the SHIFT sign ↵ while SHIFT is on, and the battery.</li>
   <li><strong>The stack</strong> fills the middle: each line you evaluated on the left, its answer on the right, the newest at the bottom. Answers are drawn as mathematics (fractions stacked, powers raised, roots, matrices in brackets). One that can't be, or is too big, is shown as text.</li>
   <li><strong>The line</strong>, under the rule, is what you're typing. The cursor is a line under the character where typing goes in.</li>
   <li><strong>The soft menu</strong> at the bottom: what the top row of keys types (<a href="#menus">section 4</a>).</li>
@@ -148,7 +148,7 @@
   <tr><td><code>[A]</code></td><td>the same letters in capitals</td></tr>
 </table>
 <p>In ALPHA the top row types A to F, and <kbd>SHIFT</kbd> then the top row types the menu's tabs; ALPHA opens on menu 2 (<code>x ( ) ^ i</code>), the one you need after a name. <kbd>SHIFT</kbd> and a digit types the digit, <kbd>SHIFT</kbd> on ÷ × − + types the sign, and <kbd>SHIFT</kbd> on the I to O keys types <code>π ( ) " &lt; &gt; ^</code>. The dot key types a comma (<kbd>SHIFT</kbd> <kbd>.</kbd> a point), and <kbd>+</kbd> a space.</p>
-<p class="note">With <strong>Use i</strong> on in CAS Settings, a capital <code>I</code> on its own is read as the imaginary unit, so <code>56+8I</code> typed in capitals is a complex number.</p>
+<p class="note">Complex numbers need no setting: type <code>i</code>, as in <code>3+2i</code>. With <strong>Complex</strong> on in CAS Settings, <code>solve</code> and <code>factor</code> give complex results too (<code>solve(x^2+1=0,x)</code> is <code>[i,-i]</code>; <code>csolve</code> and <code>cfactor</code> always do). With <strong>Use i</strong> on, a capital <code>I</code> on its own is read as the imaginary unit, so <code>56+8I</code> typed in capitals is a complex number.</p>
 
 <h2 id="editing">6. Editing the line</h2>
 <table>
