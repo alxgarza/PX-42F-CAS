@@ -15,7 +15,8 @@
 /* in as Giac reads it, into out (size bytes): pi as "pi", with "*" where it
  * touches a number, a name, another pi or a parenthesis ("2pi" isn't
  * Giac's); NE as "!="; with use_i (Use i), a lone I (ALPHA's capitals) as i;
- * ANS as ans (the last answer, "0" if none) in parentheses. Too long for
+ * ANS (Ans, ans: any case) as ans (the last answer, "0" if none) in
+ * parentheses. Too long for
  * out: cut, and Giac says what's wrong with it. False if it uses an ans
  * that was cut (line_answer_cut()) or doesn't fit: a wrong number, not one
  * to go on with. */

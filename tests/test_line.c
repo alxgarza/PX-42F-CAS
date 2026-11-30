@@ -60,6 +60,9 @@ int main(void) {
     giac("TRANS", "5", false, "TRANS");
     giac("ANS2", "5", false, "ANS2");
     giac("-ANS", "0", false, "-(0)");
+    giac("Ans * 5", "3*x+2*i", false, "(3*x+2*i) * 5"); /* any case: Giac's own Ans is undef here */
+    giac("ans^2", "7", false, "(7)^2");
+    giac("answer+trans", "7", false, "answer+trans");
     /* I with Use i, alone */
     giac("56+8I", "0", true, "56+8i");
     giac("56+8I", "0", false, "56+8I");

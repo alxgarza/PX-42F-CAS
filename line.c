@@ -17,6 +17,12 @@ static bool after_name(const char *in, const char *s) {
     return p > in && word_char(p[-1]);
 }
 
+/* s starts the word ANS, in any case (the HP Prime's Ans; Giac's own Ans
+ * and ans read a history of Giac's that nothing fills here: undef). */
+static bool ans_at(const char *s) {
+    return (s[0] | 0x20) == 'a' && (s[1] | 0x20) == 'n' && (s[2] | 0x20) == 's';
+}
+
 bool line_answer_cut(const char *answer) {
     size_t n = strlen(answer);
     return n >= 3 && strcmp(answer + n - 3, "...") == 0;
@@ -27,7 +33,7 @@ bool line_to_giac(const char *in, const char *ans, bool use_i, char *out, size_t
     bool ok = true;
     for (const char *s = in; *s != 0 && n + 5 < size; s++) {
         char before = s > in ? s[-1] : 0;
-        if (strncmp(s, "ANS", 3) == 0 && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3])) {
+        if (ans_at(s) && (!word_char(before) || (before >= '0' && before <= '9')) && !word_char(s[3])) {
             if (line_answer_cut(ans) || n + ans_len + 5 >= size) {
                 ok = false;
                 break;
