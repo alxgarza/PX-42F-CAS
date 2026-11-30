@@ -22,6 +22,11 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
  * Giac and restarts; doesn't return. */
 void giac_bridge_out_of_memory(void) __attribute__((noreturn));
 
+/* The last giac_bridge_eval()'s answer printed exactly, its decimals as
+ * evalf(M/2^K) (for ANS: the answer shown keeps Digits' digits), malloc'd
+ * and the caller's now; NULL when it holds no decimal, or was too long. */
+char *giac_bridge_take_exact(void);
+
 /* A saved definition (name:=value) stored again: exact and at level 1,
  * as giac_bridge_value() wrote it, whatever Exact and Recursive Evaluation
  * say. Its answer into out. */

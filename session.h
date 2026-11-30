@@ -32,6 +32,7 @@ typedef struct {
     session_text_t defs[SESSION_DEFS_MAX];
     int history_count;     /* the oldest first */
     session_text_t in[SESSION_HISTORY_MAX], out[SESSION_HISTORY_MAX];
+    session_text_t exact[SESSION_HISTORY_MAX]; /* out with every digit, for ANS (len 0: none) */
 } session_t;
 
 /* A definition to save, from a name and the value Giac prints for it

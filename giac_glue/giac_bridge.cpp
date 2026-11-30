@@ -181,6 +181,31 @@ void giac_bridge_init(void) {
  * session comes back as it was whatever the settings. It was always level
  * 1 and eval, never evalf (Nov 30 2026): Exact off left 1/3 a fraction, and
  * Recursive Evaluation did nothing (a:=b+1, b:=5: a stayed b+1). */
+/* While true, Giac's decimals are printed exactly (px_print_double()). */
+static bool exact_doubles;
+
+/* The last answer printed exactly, when it holds a decimal: ANS uses it
+ * (giac_bridge_take_exact()). The answer shown has Digits' digits, and
+ * ANS was that text: evalf(pi) then ANS-pi gave 2.1e-13 (Nov 30 2026). */
+static char *last_exact;
+
+/* A decimal anywhere in g (numbers, lists, expressions). */
+static bool has_double(const giac::gen &g, int depth) {
+    if (depth > 64)
+        return true; /* too deep to look: printed exactly anyway */
+    switch (g.type) {
+        case giac::_DOUBLE_: return true;
+        case giac::_CPLX: return has_double(g._CPLXptr[0], depth + 1) || has_double(g._CPLXptr[1], depth + 1);
+        case giac::_VECT:
+            for (const giac::gen &x : *g._VECTptr)
+                if (has_double(x, depth + 1))
+                    return true;
+            return false;
+        case giac::_SYMB: return has_double(g._SYMBptr->feuille, depth + 1);
+        default: return false;
+    }
+}
+
 static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed) {
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false; /* a stop is for one evaluation */
     memory_before();
@@ -194,6 +219,15 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
         int level = as_typed ? giac::eval_level(ctx) : 1;
         giac::gen r = as_typed && giac::approx_mode(ctx) ? giac::evalf(g, level, ctx) : giac::eval(g, level, ctx);
         text = r.print(ctx);
+        free(last_exact);
+        last_exact = nullptr;
+        if (as_typed && !giac::kbd_interrupted && has_double(r, 0)) {
+            exact_doubles = true;
+            std::string exact = r.print(ctx);
+            exact_doubles = false;
+            if (exact != text && exact.size() < size && (last_exact = (char *) malloc(exact.size() + 1)) != nullptr)
+                memcpy(last_exact, exact.c_str(), exact.size() + 1);
+        }
     } /* the expressions freed here, before the answer is copied */
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);
     if (giac::kbd_interrupted)
@@ -209,6 +243,12 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     return evaluate(line, out, size, true);
 }
 
+char *giac_bridge_take_exact(void) {
+    char *exact = last_exact;
+    last_exact = nullptr;
+    return exact;
+}
+
 void giac_bridge_restore(const char *text, char *out, size_t size) {
     evaluate(text, out, size, false);
 }
@@ -217,7 +257,6 @@ void giac_bridge_restore(const char *text, char *out, size_t size) {
  * decimal as Digits and Number Format say (bigprint.c: Giac's own always
  * gave 9 digits), or while a value is saved, written exactly
  * (session_double()). */
-static bool exact_doubles;
 extern "C" void px_format_double(double d, int digits, int format, char *out);
 
 extern "C" bool px_print_double(char *s, double d) {

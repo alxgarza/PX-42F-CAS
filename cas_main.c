@@ -140,6 +140,7 @@ static uint32_t sleep_minutes = 10;
 
 typedef struct {
     char *in, *out;
+    char *exact; /* out printed exactly, if it holds a decimal (else NULL): what ANS uses (giac_bridge_take_exact()) */
     bool marked; /* picked in the stack browser, to graph with the others marked */
 } entry_t;
 
@@ -154,9 +155,16 @@ static char *copy(const char *s) {
     return p;
 }
 
+static void entry_free(entry_t *e) {
+    free(e->in);
+    free(e->out);
+    free(e->exact);
+}
+
 /* An entry has both texts, always: with the heap too full for either
- * (Giac shares it), it isn't added. */
-static void history_add(const char *in, const char *out) {
+ * (Giac shares it), it isn't added. exact may be NULL (none, or no room
+ * for it: ANS has out's digits then). */
+static void history_add(const char *in, const char *out, const char *exact) {
     char *in_copy = copy(in), *out_copy = copy(out);
     if (in_copy == NULL || out_copy == NULL) {
         free(in_copy);
@@ -164,12 +172,11 @@ static void history_add(const char *in, const char *out) {
         return;
     }
     if (history_count == HISTORY_MAX) { /* the oldest goes */
-        free(history[0].in);
-        free(history[0].out);
+        entry_free(&history[0]);
         memmove(history, history + 1, sizeof(history[0]) * (HISTORY_MAX - 1));
         history_count--;
     }
-    history[history_count++] = (entry_t) {in_copy, out_copy, false};
+    history[history_count++] = (entry_t) {in_copy, out_copy, exact != NULL ? copy(exact) : NULL, false};
 }
 
 /* ===================== the screen ===================== */
@@ -623,12 +630,14 @@ static const soft_t *top_row(void) {
     return menu == 0 && shift && !alpha ? menu_printed_shift : menus[menu];
 }
 
-/* The line as Giac reads it (line_to_giac()): ANS the last answer, I the
- * setting's. False: an ANS that can't be used. */
+/* The line as Giac reads it (line_to_giac()): ANS the last answer (with
+ * every digit, its exact text), I the setting's. False: an ANS that can't
+ * be used. */
 static bool giac_text(const char *in, char *out, size_t size) {
     giac_modes_t m;
     giac_bridge_get_modes(&m);
-    return line_to_giac(in, history_count > 0 ? history[history_count - 1].out : "0", m.use_i != 0, out, size);
+    const entry_t *x = history_count > 0 ? &history[history_count - 1] : NULL;
+    return line_to_giac(in, x == NULL ? "0" : x->exact != NULL ? x->exact : x->out, m.use_i != 0, out, size);
 }
 
 /* An operator typed first on an empty line works on the last answer:
@@ -799,7 +808,9 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     /* The EXIT that stopped it is still down: let go first, or it would
      * count again, and on the empty line leave the CAS. */
     swallow_key();
-    history_add(in, answer);
+    char *exact = ok ? giac_bridge_take_exact() : NULL;
+    history_add(in, answer, exact);
+    free(exact);
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
@@ -835,8 +846,7 @@ static void change_sign(void) {
 static void drop(int n) {
     for (; n > 0 && history_count > 0; n--) {
         history_count--;
-        free(history[history_count].in);
-        free(history[history_count].out);
+        entry_free(&history[history_count]);
     }
 }
 
@@ -977,8 +987,7 @@ static bool browse_stack(void) {
                 browse.on = false;
             }
         } else if (code == HPK_BSP) { /* this entry dropped */
-            free(history[browse.sel].in);
-            free(history[browse.sel].out);
+            entry_free(&history[browse.sel]);
             memmove(history + browse.sel, history + browse.sel + 1,
                     sizeof(history[0]) * (size_t) (history_count - browse.sel - 1));
             history_count--;
@@ -1485,7 +1494,7 @@ static bool plot(const char *const *answers, int n) {
     int r = graph_run(&g);
     swallow_key();
     if (push[0] != 0)
-        history_add(label, push);
+        history_add(label, push, NULL);
     if (r == PX_KEY_QUIT) {
         turn_off = true;
         return false;
@@ -1583,6 +1592,8 @@ static void session_save(bool ask_giac) {
     s.restarted = !ask_giac;
     for (int i = 0; i < history_count; i++) {
         s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
+        s.exact[s.history_count] =
+                (session_text_t) {history[i].exact, history[i].exact != NULL ? (int) strlen(history[i].exact) : 0};
         s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
     }
     draw(ask_giac ? "Saving..." : "Out of memory: restarting"); /* before: the screen may be the buffer */
@@ -1621,10 +1632,12 @@ static void session_load(void) {
     }
     for (int i = 0; i < s->history_count; i++) {
         char *in = text_copy(s->in[i]), *out = text_copy(s->out[i]);
+        char *exact = s->exact[i].len > 0 ? text_copy(s->exact[i]) : NULL;
         if (in != NULL && out != NULL)
-            history_add(in, out);
+            history_add(in, out, exact);
         free(in);
         free(out);
+        free(exact);
     }
 }
 

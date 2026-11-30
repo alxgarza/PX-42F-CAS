@@ -86,6 +86,12 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     as at any leave.
   - Why not a reserve big enough for a 32 KB list block: `^11` needs ~370 KB of the 382; a 33 KB reserve left it
     no room. The cost line's "most" is the peak in use during that line.
+- ANS's digits: the answer shown has Digits' digits, and ANS was that text (Nov 30 2026: `evalf(pi)` then `ANS-pi` gave
+  2.1e-13, `sqrt(2.0)` then `ANS^2-2` -8.8e-12). Now an answer holding a decimal (`has_double()` on Giac's value) is
+  printed a second time exactly (`evalf(M/2^K)`, as the session's values), taken with `giac_bridge_take_exact()`
+  into the entry's `exact`, which ANS uses (`giac_text()`); kept in the session (an `X` record after the `O`; older
+  builds skip it). SHIFT ENTER copies the answer as shown. Too long to keep (over `ANSWER_MAX`): ANS has the shown
+  digits.
 - Long answers: `giac_bridge_eval()` cuts one that doesn't fit (`ANSWER_MAX`, 4096) and ends it in "..."
   (`2000!` cut is still a number, a wrong one); `line_to_giac()` refuses a cut ANS ("Error: ANS is too long to use"),
   and plotting and the session skip cut answers.

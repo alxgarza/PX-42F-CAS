@@ -2,8 +2,10 @@
  * sequence number, the payload's length and the CRC-32 of those three and
  * the payload, then the payload:
  * records "T len\n" + len bytes + "\n" -- S a setting ("name value"), D a
- * definition, I and O a stack entry's line and answer. Settings by name, so
- * a later version with more of them still reads this one's. */
+ * definition, I and O a stack entry's line and answer, X that answer with
+ * every digit (ANS's, when it holds a decimal; an older build skips it).
+ * Settings by name, so a later version with more of them still reads this
+ * one's. */
 #include "session.h"
 
 #include <math.h>
@@ -111,6 +113,8 @@ static size_t payload(const session_t *s, int first, uint8_t *buf, size_t size) 
     for (int i = first; i < s->history_count; i++) {
         record(&o, 'I', s->in[i].text, (size_t) s->in[i].len);
         record(&o, 'O', s->out[i].text, (size_t) s->out[i].len);
+        if (s->exact[i].len > 0)
+            record(&o, 'X', s->exact[i].text, (size_t) s->exact[i].len);
     }
     return o.full ? 0 : o.n;
 }
@@ -181,6 +185,8 @@ bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaul
             s->in[s->history_count] = (session_text_t) {text, (int) len};
         else if (tag == 'O' && s->history_count < SESSION_HISTORY_MAX)
             s->out[s->history_count++] = (session_text_t) {text, (int) len};
+        else if (tag == 'X' && s->history_count > 0) /* the answer before it, exactly */
+            s->exact[s->history_count - 1] = (session_text_t) {text, (int) len};
         p = text + len + 1;
     }
     return true;

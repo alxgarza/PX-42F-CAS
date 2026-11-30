@@ -49,6 +49,7 @@ int main(void) {
     s.out[1] = text("2*pi");
     s.in[2] = text("x\n");   /* a newline in a text: its length says where it ends */
     s.out[2] = text("");
+    s.exact[1] = text("evalf(884279719003555/2^48)*pi"); /* ANS's, with every digit */
 
     size_t n = session_pack(&s, slot, sizeof(slot));
     check(n > 0, "packed");
@@ -68,6 +69,8 @@ int main(void) {
     check(r.def_count == 2 && same(r.defs[0], "a:=5") && same(r.defs[1], "f(x):=x^2+1"), "definitions");
     check(r.history_count == 3 && same(r.in[1], "2\x07") && same(r.out[1], "2*pi"), "the stack");
     check(same(r.in[2], "x\n") && same(r.out[2], ""), "a newline, an empty answer");
+    check(r.exact[0].len == 0 && same(r.exact[1], "evalf(884279719003555/2^48)*pi") && r.exact[2].len == 0,
+          "an answer's exact text, and none where there was none");
 
     /* Every damaged byte and every cut is refused. */
     for (size_t i = 0; i < n; i++) {
