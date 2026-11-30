@@ -41,5 +41,5 @@ build/tests/test_graph_text
 # own (third_party: tools/fetch_giac.sh first).
 TOMMATH=third_party/giac/libtommath-0.39
 cc -std=c11 -O1 -w -g -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -I "$TOMMATH" tests/test_bigprint.c giac_glue/bigprint.c "$TOMMATH"/bn*.c -o build/tests/test_bigprint
+    -I "$TOMMATH" tests/test_bigprint.c giac_glue/bigprint.c "$TOMMATH"/bn*.c -o build/tests/test_bigprint -lm
 build/tests/test_bigprint

@@ -55,7 +55,9 @@ static const struct {
         {"use_i", offsetof(giac_modes_t, use_i)},
         {"principal", offsetof(giac_modes_t, principal)},
         {"increasing", offsetof(giac_modes_t, increasing)},
-        {"rec_eval", offsetof(giac_modes_t, rec_eval)},
+        /* "eval_level", not "rec_eval": sessions saved before Nov 30 2026 hold
+         * the 1 nobody chose (and that did nothing then), left out so 25 applies */
+        {"eval_level", offsetof(giac_modes_t, rec_eval)},
         {"rec_replace", offsetof(giac_modes_t, rec_replace)},
         {"rec_function", offsetof(giac_modes_t, rec_function)},
         {"newton", offsetof(giac_modes_t, newton)},

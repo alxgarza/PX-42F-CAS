@@ -110,9 +110,13 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `size(string(2^200000))` (26 s otherwise).
 - `gen.cc`: `print_ZINT` and its hex, octal and binary sisters take their digits' buffer from the heap, not the
   stack (a 10000! printed by `string()` overflowed Giac's 32 KB stack: see "The stack").
-- `gen.cc`: `print_DOUBLE_` asks `px_print_double()` (giac_bridge.cpp) first: while a value is saved, a decimal is
-  written exactly as `evalf(M/2^K)` (`session_double()`). KhiCAS's `sprint_double` always keeps 9 digits (Digits
-  doesn't change it), and printf's `%g` here gave garbage (pi read back as 8.6e97), so no printf.
+- `gen.cc`: `print_DOUBLE_` asks `px_print_double()` (giac_bridge.cpp) first. KhiCAS's `sprint_double` always keeps
+  9 digits in its own form: Digits and Number Format did nothing (tried, Nov 30 2026). So a decimal is printed by
+  `px_format_double()` (bigprint.c, `tests/test_bigprint.c`): Digits significant digits, Standard (fixed when the
+  exponent is -5 to Digits-1, as %g) / Scientific / Engineering, trailing zeros dropped, rounded half to even
+  exactly (M 2^K 10^k divided in libtommath integers: scaling by a double 10^k got the 14th digit wrong near a
+  half), matching the Mac's printf on 20000 random values. No printf: its `%g` gave garbage here (pi read back as
+  8.6e97). While a value is saved, written exactly as `evalf(M/2^K)` (`session_double()`).
 - Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
   `oo`) to 3000 (chosen when printing its digits took 9.8 s and EXIT couldn't stop it: both since fixed, see
   `gmp_replacements.h` above; the cap could go up).
@@ -137,8 +141,14 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   autosimplify (applied with `add_autosimplify()` in the bridge, only when not None: before, nothing was), approx_mode,
   complex_mode (Complex: complex results, as the HP Prime's box; until Nov 30 2026 it was complex_variables, which
   changed nothing seen, and Use i was complex_mode -- swapped, the user's choice), withsqrt, Use i (not Giac's: a lone
-  capital I typed is i, `line_to_giac()`), all_trig_sol (Principal), increasing_power, eval_level,
-  prog_eval_level_val, MAX_RECURSION_LEVEL, epsilon, proba_epsilon, NEWTON_DEFAULT_ITERATION; Math Display, Axis Numbers (`graph_axis_mini`, kept in the session as `axis_mini`); three pages
+  capital I typed is i, `line_to_giac()`), all_trig_sol (Principal), increasing_power, eval_level
+  (Recursive Evaluation: 25 by default, the session's key `eval_level` -- this build starts at 1, and `rec_eval`, the
+  old key, held that 1 nobody chose), prog_eval_level_val, epsilon, proba_epsilon, NEWTON_DEFAULT_ITERATION
+  (Recursive Function, MAX_RECURSION_LEVEL, is off the form: only Giac's debugger reads it, `rf(80)` ran at 9).
+  Each setting tried on the calculator, Nov 30 2026: Exact off gave decimals only for numeric commands and Recursive
+  Evaluation did nothing, because the bridge evaluated with `eval(g, 1)`; now as Giac's own front end
+  (`protecteval()`): `evalf` when not Exact, at eval_level (`evaluate()`; saved values written and read back exact
+  at level 1: `giac_bridge_value()`, `giac_bridge_restore()`); Math Display, Axis Numbers (`graph_axis_mini`, kept in the session as `axis_mini`); three pages
   on tabs PAGE1 PAGE2 INFO, F1-F3 -- `ui_form()` shows at most 16 rows, `FORM_MAX`, so one long form lost its last
   rows; the words are in ui.c's tab list and the guidelines; INFO's rows read the build and credits, its Credits row
   a page of them; the session's only), SHIFT ENTER cycles # → a → A (lower case first: Giac's names are; `alpha_key()`, the PX's ALPHA; entering it

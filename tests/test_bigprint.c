@@ -1,6 +1,7 @@
 /* bigprint.c on a computer: base 10 against libtommath's own, for numbers
  * of every size around the 8-digit chunks, signs and zero; the size given
  * for the buffer exact or one more; EXIT stopping it. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,7 @@
 
 int px_mp_radix_size(mp_int *a, int radix, int *size);
 int px_mp_toradix(mp_int *a, char *str, int radix);
+void px_format_double(double d, int digits, int format, char *out);
 
 static int failures, exit_after = -1;
 
@@ -82,6 +84,57 @@ int main(void) {
     exit_after = 0;
     check(px_mp_toradix(&n, s, 10) == MP_VAL && strcmp(s, "?") == 0, "stopped by EXIT", s);
     exit_after = -1;
+    /* Decimals: as the computer's printf rounds them, to digits digits,
+     * read back; and the forms. */
+    srand(7);
+    int mismatches = 0;
+    for (int i = 0; i < 20000; i++) {
+        double d = ldexp((double) rand() / RAND_MAX + 0.5, rand() % 2000 - 1000) * (rand() % 2 ? 1 : -1);
+        int digits = 1 + rand() % 14, format = rand() % 3;
+        char got[40], want[40];
+        px_format_double(d, digits, format, got);
+        snprintf(want, sizeof(want), "%.*e", digits - 1, d);
+        if (strtod(got, NULL) != strtod(want, NULL)) {
+            if (mismatches++ < 5)
+                printf("  %.17g digits %d format %d: %s, printf %s\n", d, digits, format, got, want);
+        }
+    }
+    check(mismatches == 0, "decimals as printf rounds them", "");
+    static const struct {
+        double d;
+        int digits, format;
+        const char *want;
+    } forms[] = {
+        {3.141592653589793, 12, 0, "3.14159265359"},
+        {3.141592653589793, 5, 0, "3.1416"},
+        {1.0 / 3, 12, 0, "0.333333333333"},
+        {2.0, 12, 0, "2"},
+        {-2.5, 12, 0, "-2.5"},
+        {123456.789, 12, 0, "123456.789"},
+        {123456.789, 4, 0, "1.235e5"},
+        {1e-5, 12, 0, "0.00001"},
+        {1.5e-6, 12, 0, "1.5e-6"},
+        {1e-20, 12, 0, "1e-20"},
+        {6.02214076e23, 12, 0, "6.02214076e23"},
+        {123456.789, 12, 1, "1.23456789e5"},
+        {0.5, 12, 1, "5e-1"},
+        {123456.789, 12, 2, "123.456789e3"},
+        {0.00123, 12, 2, "1.23e-3"},
+        {12.5, 12, 2, "12.5e0"},
+        {999.9999, 3, 0, "1e3"}, /* 1000 has 4 digits: as %g */
+        {9.9999, 3, 1, "1e1"},
+        {0.0, 12, 0, "0.0"},
+    };
+    for (size_t i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+        char got[40];
+        px_format_double(forms[i].d, forms[i].digits, forms[i].format, got);
+        if (strcmp(got, forms[i].want) != 0) {
+            printf("FAIL format %.17g digits %d format %d: %s, want %s\n", forms[i].d, forms[i].digits, forms[i].format,
+                   got, forms[i].want);
+            failures++;
+        }
+    }
+
     /* other bases: libtommath's */
     mp_set_int(&n, 255);
     check(px_mp_toradix(&n, s, 16) == MP_OKAY && strcmp(s, "FF") == 0, "hex", s);

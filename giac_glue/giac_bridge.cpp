@@ -168,10 +168,20 @@ void giac_bridge_init(void) {
      * the limit: 4096 is 32 KB. (seq(k,k,1,4096): 76 ms, 85 KB at most.) */
     giac::LIST_SIZE_LIMIT = 4096;
     ctx = new giac::context;
+    /* Recursive Evaluation: the HP Prime's and Xcas's 25 (a:=b+1, b:=5:
+     * a is 6). This build starts at 1, where a stays b+1. */
+    giac::eval_level(ctx) = 25;
     giac::python_compat(0, ctx); /* the NumWorks build starts in Python syntax */
 }
 
-uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
+/* A line evaluated, its answer printed into out. as_typed: as Giac's own
+ * front end does it (protecteval(): evalf when Exact is off, at Recursive
+ * Evaluation's level) with Simplify; else exact and at level 1, as saved
+ * values are written and read back (giac_bridge_value(), _restore()), so a
+ * session comes back as it was whatever the settings. It was always level
+ * 1 and eval, never evalf (Nov 30 2026): Exact off left 1/3 a fraction, and
+ * Recursive Evaluation did nothing (a:=b+1, b:=5: a stayed b+1). */
+static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed) {
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false; /* a stop is for one evaluation */
     memory_before();
     back_key_reset();
@@ -179,9 +189,10 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     std::string text;
     {
         giac::gen g(std::string(line), ctx);
-        if (simplify_level != 0) /* Simplify: as Xcas's command line does it */
+        if (as_typed && simplify_level != 0) /* Simplify: as Xcas's command line does it */
             g = giac::add_autosimplify(g, ctx);
-        giac::gen r = giac::eval(g, 1, ctx);
+        int level = as_typed ? giac::eval_level(ctx) : 1;
+        giac::gen r = as_typed && giac::approx_mode(ctx) ? giac::evalf(g, level, ctx) : giac::eval(g, level, ctx);
         text = r.print(ctx);
     } /* the expressions freed here, before the answer is copied */
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);
@@ -194,21 +205,35 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     return ms;
 }
 
-/* Giac's print_DOUBLE_ asks this first (giac_patches/gen.cc.patch): while
- * a value is saved, a decimal written exactly (session_double()). */
+uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
+    return evaluate(line, out, size, true);
+}
+
+void giac_bridge_restore(const char *text, char *out, size_t size) {
+    evaluate(text, out, size, false);
+}
+
+/* Giac's print_DOUBLE_ asks this first (giac_patches/gen.cc.patch): a
+ * decimal as Digits and Number Format say (bigprint.c: Giac's own always
+ * gave 9 digits), or while a value is saved, written exactly
+ * (session_double()). */
 static bool exact_doubles;
+extern "C" void px_format_double(double d, int digits, int format, char *out);
 
 extern "C" bool px_print_double(char *s, double d) {
-    if (!exact_doubles || !isfinite(d))
+    if (!isfinite(d))
         return false;
-    session_double(d, s);
+    if (exact_doubles)
+        session_double(d, s);
+    else
+        px_format_double(d, giac::decimal_digits(ctx), giac::scientific_format(ctx), s);
     return true;
 }
 
 void giac_bridge_value(const char *name, char *out, size_t size) {
     std::string ask = std::string("eval(") + name + ",1)";
     exact_doubles = true;
-    giac_bridge_eval(ask.c_str(), out, size);
+    evaluate(ask.c_str(), out, size, false);
     exact_doubles = false;
 }
 

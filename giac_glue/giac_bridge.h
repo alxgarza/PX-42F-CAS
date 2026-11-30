@@ -22,6 +22,11 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
  * Giac and restarts; doesn't return. */
 void giac_bridge_out_of_memory(void) __attribute__((noreturn));
 
+/* A saved definition (name:=value) stored again: exact and at level 1,
+ * as giac_bridge_value() wrote it, whatever Exact and Recursive Evaluation
+ * say. Its answer into out. */
+void giac_bridge_restore(const char *text, char *out, size_t size);
+
 /* What a name holds, as giac_bridge_eval() writes it: eval(name,1) (not
  * evaluated again: b:=a+1 with a unset holds a+1), decimals with every
  * digit (answers show 9), so that name:=it reads back the same. */

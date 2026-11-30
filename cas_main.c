@@ -1063,7 +1063,6 @@ static bool settings(void) {
     px_ui_field_t limits[] = {
             {"Recursive Evaluation", PX_UI_NUMBER, 0, &m.rec_eval, NULL, 0, NULL, 1, 100, 0, NULL},
             {"Recursive Replacement", PX_UI_NUMBER, 0, &m.rec_replace, NULL, 0, NULL, 1, 100, 0, NULL},
-            {"Recursive Function", PX_UI_NUMBER, 0, &m.rec_function, NULL, 0, NULL, 1, 100, 0, NULL},
             {"Epsilon", PX_UI_CHOICE, 0, &eps, epsilons, 5, NULL, 0, 0, 0, NULL},
             {"Probability", PX_UI_CHOICE, 0, &prob, probabilities, 4, NULL, 0, 0, 0, NULL},
             {"Newton", PX_UI_NUMBER, 0, &m.newton, NULL, 0, NULL, 1, 200, 0, NULL},
@@ -1081,7 +1080,7 @@ static bool settings(void) {
     struct {
         px_ui_field_t *fields;
         int count;
-    } pages[PAGES] = {{everyday, 11}, {limits, 8}, {info, 5}};
+    } pages[PAGES] = {{everyday, 11}, {limits, 7}, {info, 5}};
     ui_port_t port = cas_ui;
     int r;
     while (true) {
@@ -1615,7 +1614,7 @@ static void session_load(void) {
         char *text = text_copy(s->defs[i]);
         if (text == NULL)
             continue;
-        giac_bridge_eval(text, answer, sizeof(answer));
+        giac_bridge_restore(text, answer, sizeof(answer));
         complete_note_line(text);
         session_store_hold(text);
         free(text);

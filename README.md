@@ -98,7 +98,7 @@ cmake -S . -B build -G Ninja
   (decimal, hex, octal, binary), Simplify (none, minimum, maximum), Exact,
   Complex (complex results: `solve(x^2+1=0,x)` gives `[i,-i]`), Use √, Use i
   (a lone capital I typed is i then: `56+8I`), Principal,
-  Increasing. Page 2: Recursive Evaluation / Replacement / Function,
+  Increasing. Page 2: Recursive Evaluation / Replacement,
   Epsilon, Probability, Newton, Math Display. Info: the build and the
   credits (Credits: all of them). For the session: they're back to the
   next time too (the session).
