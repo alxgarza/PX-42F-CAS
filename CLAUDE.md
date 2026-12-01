@@ -86,7 +86,9 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     heap is left) marked `restarted`, and restarts into the CAS (CAS_HANDOFF_TO_CAS); the line then says
     "Restarted: memory ran out" until a key. Seen: `^12` (Giac's loops look at the stop late: 40 KB more after it),
     the 8th stored 4096-item list. Held definitions are values up to 4 KB printed (`HOLD_MAX`, session_store.c:
-    they sit on the heap), so a bigger one isn't in a save made as memory runs out.
+    they sit on the heap), so a bigger one isn't in a save made as memory runs out: its name is (`unheld[]`,
+    16 at most), and the start says "Memory ran out; not kept: M" (it said only "Restarted: memory ran out", and
+    the value was gone).
   - Saved values (Nov 30 2026): `giac_bridge_value()` returns the whole print, malloc'd (it was cut at
     `ANSWER_MAX` and a longer value was silently not saved: a 1000-item list lost). One longer than a slot,
     with an integer over 10000 digits (printed `Integer_too_large_for_display`, which was saved as the value),

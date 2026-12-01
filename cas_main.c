@@ -1783,13 +1783,14 @@ static void cas_loop(void) {
         session_save(true);
     /* After such a restart, or a fault's (fault_restart()), said on the
      * line until a key. */
-    static char not_kept[sizeof(loaded->not_kept) + 24];
+    static char not_kept[sizeof(loaded->not_kept) + 32];
     const char *notice = NULL;
+    bool restarted = loaded != NULL && loaded->restarted;
     if (loaded != NULL && loaded->not_kept[0] != 0) { /* values not saved: too big, too many */
-        snprintf(not_kept, sizeof(not_kept), "Not kept: %s", loaded->not_kept);
+        snprintf(not_kept, sizeof(not_kept), "%s%s", restarted ? "Memory ran out; not kept: " : "Not kept: ",
+                 loaded->not_kept);
         notice = not_kept;
-    }
-    if (loaded != NULL && loaded->restarted)
+    } else if (restarted)
         notice = "Restarted: memory ran out";
     if (why == FAULT_STACK || why == FAULT_OTHER)
         notice = why == FAULT_STACK ? "Restarted: stack ran out" : "Restarted after a crash";

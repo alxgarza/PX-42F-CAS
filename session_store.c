@@ -3,6 +3,7 @@
  * no wear levelling), or as memory runs out; read at the start. */
 #include "session_store.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -85,10 +86,38 @@ static int saved_definitions(char **defs, session_t *s) {
 static char *def_texts[SESSION_DEFS_MAX];
 static int def_text_count;
 
+/* The names with a value but none held (over HOLD_MAX, or no memory for
+ * it): a save as memory runs out names them (s->not_kept), as the one at
+ * a leave does. They went unsaid (Nov 30 2026: a 2000-item list stored,
+ * then memory ran out: gone after the restart, nothing said). 16 at most,
+ * the oldest forgotten. */
+#define UNHELD_MAX 16
+static char unheld[UNHELD_MAX][32];
+static int unheld_count;
+
+static void unheld_remove(const char *name) {
+    for (int i = 0; i < unheld_count; i++)
+        if (strcmp(unheld[i], name) == 0) {
+            memmove(unheld + i, unheld + i + 1, sizeof(unheld[0]) * (size_t) (unheld_count - i - 1));
+            unheld_count--;
+            return;
+        }
+}
+
+static void unheld_add(const char *name) {
+    unheld_remove(name);
+    if (unheld_count == UNHELD_MAX) {
+        memmove(unheld, unheld + 1, sizeof(unheld[0]) * (UNHELD_MAX - 1));
+        unheld_count--;
+    }
+    snprintf(unheld[unheld_count++], sizeof(unheld[0]), "%s", name);
+}
+
 /* The text held for name let go, if any. */
 static void let_go(const char *name) {
     char other[64];
     bool call;
+    unheld_remove(name);
     for (int i = 0; i < def_text_count; i++)
         if (complete_definition(def_texts[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
             free(def_texts[i]);
@@ -104,8 +133,10 @@ void session_store_hold(const char *text) {
     if (!complete_definition(text, name, sizeof(name), &call))
         return;
     let_go(name);
-    if (strlen(text) > HOLD_MAX + sizeof(name)) /* one read back at the start */
+    if (strlen(text) > HOLD_MAX + sizeof(name)) { /* one read back at the start */
+        unheld_add(name);
         return;
+    }
     if (def_text_count == SESSION_DEFS_MAX) { /* the oldest goes */
         free(def_texts[0]);
         memmove(def_texts, def_texts + 1, sizeof(def_texts[0]) * (SESSION_DEFS_MAX - 1));
@@ -116,7 +147,8 @@ void session_store_hold(const char *text) {
     if (kept != NULL) {
         memcpy(kept, text, n);
         def_texts[def_text_count++] = kept;
-    }
+    } else
+        unheld_add(name);
 }
 
 void session_store_hold_value(const char *line) {
@@ -128,7 +160,9 @@ void session_store_hold_value(const char *line) {
      * save after memory ran out would bring it back (x:=5, x:=a long list). */
     let_go(name);
     char *value = giac_bridge_value(name, HOLD_MAX), *text = NULL;
-    if (value != NULL && definition(name, value, &text) && text != NULL)
+    if (value == NULL || !definition(name, value, &text)) /* too big, or no memory: a value, not held */
+        unheld_add(name);
+    else if (text != NULL)
         session_store_hold(text);
     free(text);
     free(value);
@@ -137,6 +171,7 @@ void session_store_hold_value(const char *line) {
 void session_store_forget(void) {
     while (def_text_count > 0)
         free(def_texts[--def_text_count]);
+    unheld_count = 0;
 }
 
 /* ===================== saving, reading ===================== */
@@ -150,6 +185,12 @@ void session_store_save(session_t *s, bool ask_giac) {
         s->defs[s->def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
     for (int i = 0; !ask_giac && i < def_text_count; i++)
         s->defs[s->def_count++] = (session_text_t) {def_texts[i], (int) strlen(def_texts[i])};
+    if (!ask_giac) { /* what wasn't held: named, as saved_definitions() names what it can't save */
+        const char *dropped = complete_dropped();
+        session_not_kept(s, dropped, strlen(dropped));
+        for (int i = 0; i < unheld_count; i++)
+            session_not_kept(s, unheld[i], strlen(unheld[i]));
+    }
     /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
      * stack entries then. With none to spare (memory has run out), the
      * screen's: drawn again at the start. */
