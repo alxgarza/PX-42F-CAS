@@ -146,7 +146,11 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `inf`. The console's `!EXACT expr` prints an answer so.
 - Giac's decimals have a 45-bit mantissa here (~13.5 digits): without `DOUBLEVAL` (gen.h) a `gen` is 8 bytes
   and a double's low 8 bits are its type. `evalf(pi)` is 3.1415926535897825, `1.0/10` 9.9999999999999645e-2
-  (`!EXACT`, Nov 30 2026). `DOUBLEVAL` would make every `gen` 12 bytes. Giac's `==` and `-` on decimals round
+  (`!EXACT`, Nov 30 2026). `DOUBLEVAL` would make every `gen` 12 bytes; tried (Nov 30 2026), it doesn't build
+  here: on a 32-bit CPU it changes the built-in constants' layout (`define_alias_gen`, gen.h) and drops
+  `STATIC_BUILTIN_LEXER_FUNCTIONS` (first.h), which Giac's `KHICAS && DEVICE` code, `static_lexer.h` and
+  `giac_bridge_name()` assume; gen.cc's KHICAS `stackptr` casts fail too. A port of Giac's data layout, untried
+  anywhere, not a switch: left. Giac's `==` and `-` on decimals round
   differences under `epsilon` to 0: no use for checking bits.
 - Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
   `oo`) to 10000 (Nov 30 2026: 10000! 4 s, 15 KB; 20000! 15.5 s; it was 3000 while printing 3000! took 9.8 s). Over
