@@ -22,9 +22,10 @@ uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
  * Giac and restarts; doesn't return. */
 void giac_bridge_out_of_memory(void) __attribute__((noreturn));
 
-/* The last giac_bridge_eval()'s answer printed exactly, its decimals as
- * evalf(M/2^K) (for ANS: the answer shown keeps Digits' digits), malloc'd
- * and the caller's now; NULL when it holds no decimal, or was too long. */
+/* The last giac_bridge_eval()'s answer whole, for ANS: its decimals with
+ * 17 digits (the answer shown keeps Digits' digits), or not cut at size
+ * (the answer shown was); malloc'd and the caller's now. NULL when it's the
+ * answer shown, or over 16 KB. */
 char *giac_bridge_take_exact(void);
 
 /* A saved definition (name:=value) stored again: exact and at level 1,

@@ -187,6 +187,10 @@ static bool exact_doubles;
  * (giac_bridge_take_exact()). The answer shown has Digits' digits, and
  * ANS was that text: evalf(pi) then ANS-pi gave 2.1e-13 (Nov 30 2026). */
 static char *last_exact;
+/* 500 decimals are 12 KB so, 2000 4-digit integers 9 KB. Not 32 KB: read
+ * back (ANS), Giac needs ~10 times the text (9 KB: 85 KB more), and ANS of
+ * 4000 7-digit integers (32 KB) ran out of memory (Nov 30 2026). */
+#define EXACT_MAX (16 * 1024)
 
 /* A decimal anywhere in g (numbers, lists, expressions). */
 static bool has_double(const giac::gen &g, int depth) {
@@ -221,12 +225,20 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
         text = r.print(ctx);
         free(last_exact);
         last_exact = nullptr;
-        if (as_typed && !giac::kbd_interrupted && has_double(r, 0)) {
-            exact_doubles = true;
-            std::string exact = r.print(ctx);
-            exact_doubles = false;
-            if (exact != text && exact.size() < size && (last_exact = (char *) malloc(exact.size() + 1)) != nullptr)
-                memcpy(last_exact, exact.c_str(), exact.size() + 1);
+        /* For ANS, the answer whole: its decimals with every digit, or
+         * longer than out (cut there, ANS refused it: a 1000-item list) */
+        if (as_typed && !giac::kbd_interrupted) {
+            std::string whole;
+            if (has_double(r, 0)) {
+                exact_doubles = true;
+                whole = r.print(ctx);
+                exact_doubles = false;
+            } else if (text.size() > size - 1)
+                whole = text;
+            /* the text shown is cut below: whole == text then */
+            if (!whole.empty() && (whole != text || text.size() > size - 1) && whole.size() <= EXACT_MAX &&
+                (last_exact = (char *) malloc(whole.size() + 1)) != nullptr)
+                memcpy(last_exact, whole.c_str(), whole.size() + 1);
         }
     } /* the expressions freed here, before the answer is copied */
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);

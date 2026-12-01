@@ -98,13 +98,17 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     no room. The cost line's "most" is the peak in use during that line.
 - ANS's digits: the answer shown has Digits' digits, and ANS was that text (Nov 30 2026: `evalf(pi)` then `ANS-pi` gave
   2.1e-13, `sqrt(2.0)` then `ANS^2-2` -8.8e-12). Now an answer holding a decimal (`has_double()` on Giac's value) is
-  printed a second time exactly (`evalf(M/2^K)`, as the session's values), taken with `giac_bridge_take_exact()`
+  printed a second time exactly (17 digits, as the session's values), taken with `giac_bridge_take_exact()`
   into the entry's `exact`, which ANS uses (`giac_text()`); kept in the session (an `X` record after the `O`; older
-  builds skip it). SHIFT ENTER copies the answer as shown. Too long to keep (over `ANSWER_MAX`): ANS has the shown
-  digits.
+  builds skip it). SHIFT ENTER copies the answer as shown.
 - Long answers: `giac_bridge_eval()` cuts one that doesn't fit (`ANSWER_MAX`, 4096) and ends it in "..."
-  (`2000!` cut is still a number, a wrong one); `line_to_giac()` refuses a cut ANS ("Error: ANS is too long to use"),
-  and plotting and the session skip cut answers.
+  (`2000!` cut is still a number, a wrong one); the whole one is the entry's `exact` then, up to 16 KB
+  (`EXACT_MAX`, giac_bridge.cpp: read back, Giac needs ~10 times the text; 32 KB ran out), so ANS works on a 2000-item list (until Nov 30 2026 `exact` stopped at 4096 and a
+  cut ANS was refused). Only the newest entry keeps an `exact` over `ANSWER_MAX` (`history_add()`: 32 of them
+  wouldn't fit the heap); `evaluate_from()` mallocs the line Giac gets to fit it. Past 16 KB, or an older entry's,
+  `line_to_giac()` refuses the cut ANS ("Error: ANS is too long to use"); plotting skips cut answers. A save as
+  memory runs out leaves out `exact` texts over `ANSWER_MAX` (it may have only the framebuffer's 4 KB: one pushed
+  the whole stack out).
 - Stopping: Giac's `control_c()` calls `back_key_pressed()` (KHICAS defined), which reads EXIT
   (`giac_glue/platform_stubs.c`). A held EXIT only counts once it's been up since the evaluation began
   (`exit_armed`, reset by `back_key_reset()` from `giac_bridge_eval()`), and after an evaluation the main loop

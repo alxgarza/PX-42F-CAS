@@ -147,7 +147,7 @@ static uint32_t sleep_minutes = 10;
 
 typedef struct {
     char *in, *out;
-    char *exact; /* out printed exactly, if it holds a decimal (else NULL): what ANS uses (giac_bridge_take_exact()) */
+    char *exact; /* out whole, if out isn't (its decimals' every digit, or cut at ANSWER_MAX), else NULL: what ANS uses (giac_bridge_take_exact()) */
     bool marked; /* picked in the stack browser, to graph with the others marked */
 } entry_t;
 
@@ -169,21 +169,29 @@ static void entry_free(entry_t *e) {
 }
 
 /* An entry has both texts, always: with the heap too full for either
- * (Giac shares it), it isn't added. exact may be NULL (none, or no room
- * for it: ANS has out's digits then). */
-static void history_add(const char *in, const char *out, const char *exact) {
+ * (Giac shares it), it isn't added. exact (malloc'd, the entry's now) may
+ * be NULL (none, or no room for it: ANS has out's digits then). Only the
+ * newest keeps one longer than ANSWER_MAX (up to 16 KB): ANS is its; 32
+ * entries of them wouldn't fit the heap. */
+static void history_add(const char *in, const char *out, char *exact) {
     char *in_copy = copy(in), *out_copy = copy(out);
     if (in_copy == NULL || out_copy == NULL) {
         free(in_copy);
         free(out_copy);
+        free(exact);
         return;
+    }
+    entry_t *last = history_count > 0 ? &history[history_count - 1] : NULL;
+    if (last != NULL && last->exact != NULL && strlen(last->exact) >= ANSWER_MAX) {
+        free(last->exact);
+        last->exact = NULL;
     }
     if (history_count == HISTORY_MAX) { /* the oldest goes */
         entry_free(&history[0]);
         memmove(history, history + 1, sizeof(history[0]) * (HISTORY_MAX - 1));
         history_count--;
     }
-    history[history_count++] = (entry_t) {in_copy, out_copy, exact != NULL ? copy(exact) : NULL, false};
+    history[history_count++] = (entry_t) {in_copy, out_copy, exact, false};
 }
 
 /* ===================== the screen ===================== */
@@ -800,27 +808,38 @@ static const char *alpha_text(int ch) {
  * as a decimal number, through evalf. */
 static void evaluate_from(const char *in, bool decimal, bool console) {
     draw("Working... EXIT stops");
-    static char text[LINE_MAX * 4 + ANSWER_MAX * 2 + 8];
-    bool ok;
-    if (decimal) {
+    /* Room for in as Giac reads it (pi as "*pi*") with the last answer
+     * (up to 16 KB) at each ANS: ANS, Ans, ans; counted generously */
+    size_t ans_len = history_count > 0 ? strlen(history[history_count - 1].exact != NULL
+                                                        ? history[history_count - 1].exact
+                                                        : history[history_count - 1].out)
+                                       : 1;
+    size_t uses = 0;
+    for (const char *p = in; *p != 0; p++)
+        uses += (p[0] | 0x20) == 'a' && (p[1] | 0x20) == 'n' && (p[2] | 0x20) == 's';
+    size_t size = strlen(in) * 4 + uses * (ans_len + 4) + 16;
+    char *text = malloc(size);
+    bool ok = text != NULL;
+    if (ok && decimal) {
         strcpy(text, "evalf(");
-        ok = giac_text(in, text + 6, sizeof(text) - 7);
+        ok = giac_text(in, text + 6, size - 7);
         strcat(text, ")");
-    } else
-        ok = giac_text(in, text, sizeof(text));
+    } else if (ok)
+        ok = giac_text(in, text, size);
     uint32_t ms = 0;
-    if (ok) {
+    if (text == NULL)
+        snprintf(answer, sizeof(answer), "Error: no memory for the line");
+    else if (ok) {
         ms = giac_bridge_eval(text, answer, sizeof(answer));
         line_leading_zeros(answer, sizeof(answer));
     } else
         snprintf(answer, sizeof(answer), "Error: ANS is too long to use");
+    free(text);
     complete_note_line(in); /* what it stores, saved as its value (session_save()) */
     /* The EXIT that stopped it is still down: let go first, or it would
      * count again, and on the empty line leave the CAS. */
     swallow_key();
-    char *exact = ok ? giac_bridge_take_exact() : NULL;
-    history_add(in, answer, exact);
-    free(exact);
+    history_add(in, answer, ok ? giac_bridge_take_exact() : NULL);
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
@@ -1640,8 +1659,10 @@ static void session_save(bool ask_giac) {
     s.restarted = !ask_giac;
     for (int i = 0; i < history_count; i++) {
         s.in[s.history_count] = (session_text_t) {history[i].in, (int) strlen(history[i].in)};
-        s.exact[s.history_count] =
-                (session_text_t) {history[i].exact, history[i].exact != NULL ? (int) strlen(history[i].exact) : 0};
+        int exact = history[i].exact != NULL ? (int) strlen(history[i].exact) : 0;
+        if (!ask_giac && exact >= ANSWER_MAX) /* memory has run out: the save may have only the screen's 4 KB, */
+            exact = 0;                        /* and one 16 KB text pushed the whole stack out of it */
+        s.exact[s.history_count] = (session_text_t) {history[i].exact, exact};
         s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
     }
     draw(ask_giac ? "Saving..." : "Out of memory: restarting"); /* before: the screen may be the buffer */
@@ -1689,10 +1710,11 @@ static void session_load(int skip, char *skipped, size_t skipped_size) {
         char *in = text_copy(s->in[i]), *out = text_copy(s->out[i]);
         char *exact = s->exact[i].len > 0 ? text_copy(s->exact[i]) : NULL;
         if (in != NULL && out != NULL)
-            history_add(in, out, exact);
+            history_add(in, out, exact); /* exact the entry's now */
+        else
+            free(exact);
         free(in);
         free(out);
-        free(exact);
     }
 }
 
