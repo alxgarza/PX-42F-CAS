@@ -65,7 +65,10 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   before writing outside it; `isr_hardfault` (cas_main.c, either core) lifts the limit, leaves `FAULT_STACK` /
   `FAULT_OTHER` in the watchdog's scratch[2] and restarts into the CAS, which says "Restarted: stack ran out" (or
   "after a crash"). No save there (nothing is trusted in a fault): the session as last saved. Tried with a
-  deliberate recursion: restarted, USB back by itself.
+  deliberate recursion: restarted, USB back by itself. While the start stores definition i again, scratch[2]
+  is `FAULT_LOADING | i` (a fault or memory restart leaves it): the next start skips that one, saves at once
+  without it and says "Restarted: D not restored". A saved 500-decimal list that ran the start out of memory
+  restarted it every 2 s, USB coming and going, until BOOTSEL (Nov 30 2026).
 - Heap: all RAM the program doesn't use, 382 KB (`__end__` to `__HeapLimit`). Memory (`giac_bridge.cpp`, "memory";
   Nov 28-29 2026, each step measured on the calculator):
   - Giac's own `stackptr` check (an object above it = out of memory) is off (`SIZE_MAX`). It was wrong both ways:
@@ -82,8 +85,15 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     Giac (definitions from `session_store_hold_value()`, kept current after each `:=` line; packed into the framebuffer when no
     heap is left) marked `restarted`, and restarts into the CAS (CAS_HANDOFF_TO_CAS); the line then says
     "Restarted: memory ran out" until a key. Seen: `^12` (Giac's loops look at the stop late: 40 KB more after it),
-    the 8th stored 4096-item list. Stored values too long to print whole (over 4095 characters) aren't saved,
-    as at any leave.
+    the 8th stored 4096-item list. Held definitions are values up to 4 KB printed (`HOLD_MAX`, session_store.c:
+    they sit on the heap), so a bigger one isn't in a save made as memory runs out.
+  - Saved values (Nov 30 2026): `giac_bridge_value()` returns the whole print, malloc'd (it was cut at
+    `ANSWER_MAX` and a longer value was silently not saved: a 1000-item list lost). One longer than a slot,
+    with an integer over 10000 digits (printed `Integer_too_large_for_display`, which was saved as the value),
+    with no memory to copy it, or if the definitions don't all fit (`session_pack()` leaves out the largest
+    first, before any stack entry), is named in a `K` record and the next start says "Not kept: L". So is a name `complete.c` forgot: it keeps
+    the last 128 stored (`VARS_MAX`, `SESSION_DEFS_MAX`; 32 until then, and the 33rd's oldest went unsaid).
+    Tried: 2000 integers (10 KB) and 500 decimals (9 KB) back whole, 2600 decimals (62 KB) and 2^40000 named.
   - Why not a reserve big enough for a 32 KB list block: `^11` needs ~370 KB of the 382; a 33 KB reserve left it
     no room. The cost line's "most" is the peak in use during that line.
 - ANS's digits: the answer shown has Digits' digits, and ANS was that text (Nov 30 2026: `evalf(pi)` then `ANS-pi` gave
@@ -107,6 +117,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `ifactor(100!+1)` froze the calculator for minutes with EXIT held (now stops in ~80 s worst case, tried).
 - `global.cc`: `kdisplay.h`'s printf takes one argument.
 - `prog.cc`: `SHA256_CTX`/`BYTE` without GMP.
+- `input_lexer.cc`: the line read from a `std::string`, as Giac's other builds, not NumWorks' 4 KB stack buffer:
+  a longer line (a saved 800-item list) became the name `Parse_string_too_large`.
 - `gmp_replacements.h`: `mpz_get_str` and `mpz_sizeinbase` call `px_mp_toradix`/`px_mp_radix_size`
   (`giac_glue/bigprint.c`, `tests/test_bigprint.c`): base 10 by 10^8 chunks, the size from the bits (exact or one
   more, as GMP's), EXIT looked at every 8 divisions (`px_exit_pressed()`, giac_bridge.cpp: Giac's `control_c()`,
@@ -122,7 +134,14 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   exponent is -5 to Digits-1, as %g) / Scientific / Engineering, trailing zeros dropped, rounded half to even
   exactly (M 2^K 10^k divided in libtommath integers: scaling by a double 10^k got the 14th digit wrong near a
   half), matching the Mac's printf on 20000 random values. No printf: its `%g` gave garbage here (pi read back as
-  8.6e97). While a value is saved, written exactly as `evalf(M/2^K)` (`session_double()`).
+  8.6e97). While a value is saved, with 17 digits (Scientific), which read back the same double: 412 random
+  ones saved, read back and written again the same on the calculator. It was `evalf(M/2^K)`: a tree of big
+  integers each when read back (~700 bytes: a 500-item list ran the start out of memory), the largest double
+  `inf`. The console's `!EXACT expr` prints an answer so.
+- Giac's decimals have a 45-bit mantissa here (~13.5 digits): without `DOUBLEVAL` (gen.h) a `gen` is 8 bytes
+  and a double's low 8 bits are its type. `evalf(pi)` is 3.1415926535897825, `1.0/10` 9.9999999999999645e-2
+  (`!EXACT`, Nov 30 2026). `DOUBLEVAL` would make every `gen` 12 bytes. Giac's `==` and `-` on decimals round
+  differences under `epsilon` to 0: no use for checking bits.
 - Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
   `oo`) to 3000 (chosen when printing its digits took 9.8 s and EXIT couldn't stop it: both since fixed, see
   `gmp_replacements.h` above; the cap could go up).
@@ -230,7 +249,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
 - The USB console is a command line for a terminal (`console.c`, `tests/test_console.c` feeds it keys on the Mac):
   echo, a cursor (← → Home End Ctrl-A Ctrl-E; typing and BSP at it, the line redrawn and the terminal's cursor put
   back with ESC [ n D), Ctrl-U, ↑ ↓ its own 16 lines, TAB completion (complete.h: as far as the names agree, again the list),
-  π and ≠ in and out as UTF-8, `!HELP`, `!COST ON|OFF` (the cost line; other `!x` is Giac's `not(x)`), a banner when a
+  π and ≠ in and out as UTF-8, `!HELP`, `!COST ON|OFF` (the cost line), `!EXACT expr` (decimals with 17 digits, no
+  cost line; other `!x` is Giac's `not(x)`), a banner when a
   terminal opens it (`stdio_usb_connected()`). Lines evaluated on the keys are shown there too, the line being typed
   drawn again after. `cas_run.py`'s `start()` skips the banner and sends `!COST ON`; `ask()` waits for the cost line
   and the prompt.
@@ -250,7 +270,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `ifactor(2^64+1)`, EXIT stopping a long factoring with the next line working; the user has since used the key
   layout, menus, R/S, ANS, the settings form and the completion picker, reporting what to change (those changes made).
   Not yet reported: the status bar, the session kept across starts, the cursor and repeating arrows, the three settings pages, the console's cursor on a real terminal.
-- Not done: long floats (`evalf(pi,100)` needs Giac's libbf), saving the session, its own power-down.
+- Not done: long floats (`evalf(pi,100)` needs Giac's libbf).
 
 ## Style
 

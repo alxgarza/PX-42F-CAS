@@ -35,44 +35,77 @@ static void flash_job(void *param) {
 
 /* ===================== the definitions ===================== */
 
+/* name:=value for a value Giac printed (session_definition()), malloc'd
+ * into *text: false if there's no memory for it; *text NULL if there's
+ * nothing to save (the name unset). */
+static bool definition(const char *name, const char *value, char **text) {
+    size_t size = strlen(name) + strlen(value) + 4;
+    if ((*text = malloc(size)) == NULL)
+        return false;
+    if (!session_definition(name, value, *text, size)) {
+        free(*text);
+        *text = NULL;
+    }
+    return true;
+}
+
 /* The variables and functions stored this session (complete.h remembers
  * their names) as what they hold now, name:=value (session_definition()):
  * replaying the lines that stored them could give another value (a:=1,
  * b:=a+1, a:=5: b is 2, not 6), or run a long one again. Their texts
- * malloc'd, into defs; how many. */
-static int saved_definitions(char **defs, char *scratch, size_t scratch_size) {
+ * malloc'd, into defs; how many. A value longer than a slot (or with no
+ * memory to print it) is named in s->not_kept. */
+static int saved_definitions(char **defs, session_t *s) {
     int n = 0;
+    const char *dropped = complete_dropped();
+    session_not_kept(s, dropped, strlen(dropped));
     for (int i = 0; i < complete_var_count() && n < SESSION_DEFS_MAX; i++) {
         const char *name = complete_var(i);
-        giac_bridge_value(name, scratch, scratch_size);
-        size_t size = strlen(name) + strlen(scratch) + 4;
-        char *text = malloc(size);
-        if (text != NULL && session_definition(name, scratch, text, size))
-            defs[n++] = text;
-        else
-            free(text);
+        char *value = giac_bridge_value(name, SLOT_SIZE);
+        if (value == NULL) {
+            session_not_kept(s, name, strlen(name));
+            continue;
+        }
+        /* no memory for it (a 62 KB list, its print and two copies, was
+         * left out unsaid): named too */
+        if (!definition(name, value, &defs[n]))
+            session_not_kept(s, name, strlen(name));
+        else if (defs[n] != NULL)
+            n++;
+        free(value);
     }
     return n;
 }
 
 /* What each stored name holds, as saved_definitions() writes it, kept up
  * to date after each line that stores one: what a save has when Giac can't
- * be asked (memory has run out). */
+ * be asked (memory has run out). Values up to HOLD_MAX: they sit on the
+ * heap all the time, for a save that's rare. */
+#define HOLD_MAX 4096
 static char *def_texts[SESSION_DEFS_MAX];
 static int def_text_count;
 
-void session_store_hold(const char *text) {
-    char name[64], other[64];
+/* The text held for name let go, if any. */
+static void let_go(const char *name) {
+    char other[64];
     bool call;
-    if (!complete_definition(text, name, sizeof(name), &call))
-        return;
     for (int i = 0; i < def_text_count; i++)
         if (complete_definition(def_texts[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
             free(def_texts[i]);
             memmove(def_texts + i, def_texts + i + 1, sizeof(def_texts[0]) * (size_t) (def_text_count - i - 1));
             def_text_count--;
-            break;
+            return;
         }
+}
+
+void session_store_hold(const char *text) {
+    char name[64];
+    bool call;
+    if (!complete_definition(text, name, sizeof(name), &call))
+        return;
+    let_go(name);
+    if (strlen(text) > HOLD_MAX + sizeof(name)) /* one read back at the start */
+        return;
     if (def_text_count == SESSION_DEFS_MAX) { /* the oldest goes */
         free(def_texts[0]);
         memmove(def_texts, def_texts + 1, sizeof(def_texts[0]) * (SESSION_DEFS_MAX - 1));
@@ -86,17 +119,19 @@ void session_store_hold(const char *text) {
     }
 }
 
-void session_store_hold_value(const char *line, char *scratch, size_t scratch_size) {
+void session_store_hold_value(const char *line) {
     char name[64];
     bool call;
     if (!complete_definition(line, name, sizeof(name), &call))
         return;
-    giac_bridge_value(name, scratch, scratch_size);
-    size_t size = strlen(name) + strlen(scratch) + 4;
-    char *text = malloc(size);
-    if (text != NULL && session_definition(name, scratch, text, size))
+    /* Too big to hold (or unset): the old value isn't held either, or a
+     * save after memory ran out would bring it back (x:=5, x:=a long list). */
+    let_go(name);
+    char *value = giac_bridge_value(name, HOLD_MAX), *text = NULL;
+    if (value != NULL && definition(name, value, &text) && text != NULL)
         session_store_hold(text);
     free(text);
+    free(value);
 }
 
 void session_store_forget(void) {
@@ -106,11 +141,11 @@ void session_store_forget(void) {
 
 /* ===================== saving, reading ===================== */
 
-void session_store_save(session_t *s, bool ask_giac, char *scratch, size_t scratch_size) {
+void session_store_save(session_t *s, bool ask_giac) {
     s->seq = session_seq + 1;
     s->def_count = 0;
     char *defs[SESSION_DEFS_MAX];
-    int def_count = ask_giac ? saved_definitions(defs, scratch, scratch_size) : 0;
+    int def_count = ask_giac ? saved_definitions(defs, s) : 0;
     for (int i = 0; i < def_count; i++)
         s->defs[s->def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
     for (int i = 0; !ask_giac && i < def_text_count; i++)

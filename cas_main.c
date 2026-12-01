@@ -85,10 +85,17 @@ static uint32_t core1_stack[STACK_WORDS];
  * last saved. Nothing of Giac's or the heap's is trusted then. */
 #define FAULT_STACK 0x4B545343u /* "CSTK" */
 #define FAULT_OTHER 0x544C4643u /* "CFLT" */
+/* While the start stores the session's definition i again: "CL" and i.
+ * Left there by a fault or a memory restart, the next start skips that one
+ * (session_load()): a definition that crashed the start crashed every one
+ * after, a restart every 2 s with USB coming and going (Nov 30 2026). */
+#define FAULT_LOADING     0x4C430000u
+#define FAULT_LOADING_MASK 0xFFFF0000u
 
 void __attribute__((used, noreturn)) fault_restart(void) {
     bool overflow = (scb_hw->cfsr & (1u << 20)) != 0; /* UFSR's STKOF */
-    watchdog_hw->scratch[2] = overflow ? FAULT_STACK : FAULT_OTHER;
+    if ((watchdog_hw->scratch[2] & FAULT_LOADING_MASK) != FAULT_LOADING) /* else: that says more */
+        watchdog_hw->scratch[2] = overflow ? FAULT_STACK : FAULT_OTHER;
     CAS_HANDOFF = CAS_HANDOFF_TO_CAS;
     watchdog_reboot(0, 0, 0);
     while (true)
@@ -815,7 +822,7 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
     if (ok)
-        session_store_hold_value(in, answer, sizeof(answer));
+        session_store_hold_value(in);
 }
 
 static bool plot_command(const char *in);
@@ -1330,6 +1337,13 @@ static bool console_poll(void) {
             console_keys(in + 6);
             return false;
         }
+        if (in != NULL && strncmp(in, "!EXACT ", 7) == 0) { /* decimals with every digit, as saved: their accuracy */
+            giac_bridge_eval(in + 7, answer, sizeof(answer));
+            char *exact = giac_bridge_take_exact();
+            printf("%s\n> ", exact != NULL ? exact : answer);
+            free(exact);
+            return false;
+        }
         if (in != NULL && strcmp(in, "!STATUS") == 0) { /* the CAS's own, as the PX's !STATUS */
             uint32_t used, peak;
             giac_bridge_heap(&used, &peak);
@@ -1597,7 +1611,7 @@ static void session_save(bool ask_giac) {
         s.out[s.history_count++] = (session_text_t) {history[i].out, (int) strlen(history[i].out)};
     }
     draw(ask_giac ? "Saving..." : "Out of memory: restarting"); /* before: the screen may be the buffer */
-    session_store_save(&s, ask_giac, answer, sizeof(answer));
+    session_store_save(&s, ask_giac);
 }
 
 /* A text from the slot, 0-terminated (malloc'd). */
@@ -1611,8 +1625,9 @@ static char *text_copy(session_text_t t) {
 }
 
 /* The session read back: the settings, the definitions stored again (and
- * held), the stack. */
-static void session_load(void) {
+ * held), but the one numbered skip (-1 none: one that restarted the last
+ * start), the stack. skipped: that one's name. */
+static void session_load(int skip, char *skipped, size_t skipped_size) {
     giac_modes_t now;
     giac_bridge_get_modes(&now);
     const session_t *s = loaded = session_store_load(&now);
@@ -1622,10 +1637,16 @@ static void session_load(void) {
     math_display = s->math_display;
     graph_axis_mini = s->axis_mini;
     for (int i = 0; i < s->def_count; i++) { /* name:=value, stored again */
+        if (i == skip) {
+            snprintf(skipped, skipped_size, "%.*s", (int) strcspn(s->defs[i].text, ":("), s->defs[i].text);
+            continue;
+        }
         char *text = text_copy(s->defs[i]);
         if (text == NULL)
             continue;
+        watchdog_hw->scratch[2] = FAULT_LOADING | (uint32_t) i;
         giac_bridge_restore(text, answer, sizeof(answer));
+        watchdog_hw->scratch[2] = 0;
         complete_note_line(text);
         session_store_hold(text);
         free(text);
@@ -1669,15 +1690,30 @@ static void cas_loop(void) {
     console_init(console_write);
     draw("Starting Giac...");
     giac_bridge_init();
-    session_load();
+    uint32_t why = watchdog_hw->scratch[2]; /* the last start's restart, if one */
+    char skipped[64] = "";
+    session_load((why & FAULT_LOADING_MASK) == FAULT_LOADING ? (int) (why & 0xFFFF) : -1, skipped, sizeof(skipped));
     session_ready = true;
+    if (skipped[0] != 0) /* saved without it now: the next start can't trip on it, nor skip another and trip on this */
+        session_save(true);
     /* After such a restart, or a fault's (fault_restart()), said on the
      * line until a key. */
-    const char *notice = loaded != NULL && loaded->restarted ? "Restarted: memory ran out" : NULL;
-    if (watchdog_hw->scratch[2] == FAULT_STACK || watchdog_hw->scratch[2] == FAULT_OTHER) {
-        notice = watchdog_hw->scratch[2] == FAULT_STACK ? "Restarted: stack ran out" : "Restarted after a crash";
-        watchdog_hw->scratch[2] = 0;
+    static char not_kept[sizeof(loaded->not_kept) + 24];
+    const char *notice = NULL;
+    if (loaded != NULL && loaded->not_kept[0] != 0) { /* values not saved: too big, too many */
+        snprintf(not_kept, sizeof(not_kept), "Not kept: %s", loaded->not_kept);
+        notice = not_kept;
     }
+    if (loaded != NULL && loaded->restarted)
+        notice = "Restarted: memory ran out";
+    if (why == FAULT_STACK || why == FAULT_OTHER)
+        notice = why == FAULT_STACK ? "Restarted: stack ran out" : "Restarted after a crash";
+    static char not_restored[96];
+    if (skipped[0] != 0) {
+        snprintf(not_restored, sizeof(not_restored), "Restarted: %s not restored", skipped);
+        notice = not_restored;
+    }
+    watchdog_hw->scratch[2] = 0;
     draw(notice);
 
     /* The EXIT press that may still be down from starting it: let go first. */

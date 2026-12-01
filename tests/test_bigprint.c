@@ -2,6 +2,7 @@
  * of every size around the 8-digit chunks, signs and zero; the size given
  * for the buffer exact or one more; EXIT stopping it. */
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -100,6 +101,32 @@ int main(void) {
         }
     }
     check(mismatches == 0, "decimals as printf rounds them", "");
+    /* 17 digits (saved values): any double, every bit pattern, subnormals
+     * too, read back the same. */
+    mismatches = 0;
+    for (int i = 0; i < 20000; i++) {
+        uint64_t bits = (uint64_t) rand() << 62 ^ (uint64_t) rand() << 31 ^ (uint64_t) rand();
+        if (i < 2000)
+            bits &= 0x800FFFFFFFFFFFFFull; /* subnormals */
+        double d;
+        memcpy(&d, &bits, sizeof(d));
+        if (!isfinite(d))
+            continue;
+        char got[40];
+        px_format_double(d, 17, 1, got);
+        if (strtod(got, NULL) != d && mismatches++ < 5)
+            printf("  %.17g written %s\n", d, got);
+    }
+    const double edges[] = {5e-324, 2.2250738585072009e-308, 2.2250738585072014e-308, 1.7976931348623157e308,
+                            0.1, 1.0 / 3, -123456789.125};
+    for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); i++) {
+        char got[40];
+        px_format_double(edges[i], 17, 1, got);
+        if (strtod(got, NULL) != edges[i] && mismatches++ < 10)
+            printf("  %.17g written %s\n", edges[i], got);
+    }
+    check(mismatches == 0, "17 digits read back the same", "");
+
     static const struct {
         double d;
         int digits, format;

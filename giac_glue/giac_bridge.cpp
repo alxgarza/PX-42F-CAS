@@ -14,7 +14,6 @@
 #include "input_lexer.h" /* builtin_lexer_functions: the command names */
 
 extern "C" {
-#include "session.h" /* session_double() */
 }
 
 extern "C" void back_key_reset(void); /* platform_stubs.c */
@@ -206,7 +205,8 @@ static bool has_double(const giac::gen &g, int depth) {
     }
 }
 
-static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed) {
+/* whole: the answer as printed, not cut (out NULL then); empty if stopped. */
+static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed, std::string *whole = nullptr) {
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false; /* a stop is for one evaluation */
     memory_before();
     back_key_reset();
@@ -230,6 +230,10 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
         }
     } /* the expressions freed here, before the answer is copied */
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);
+    if (whole != nullptr) {
+        *whole = giac::kbd_interrupted ? std::string() : std::move(text);
+        return ms;
+    }
     if (giac::kbd_interrupted)
         text = "Stopped (EXIT)";
     if (text.size() > size - 1) /* cut, and marked: 2000! cut is still a number, a wrong one */
@@ -255,25 +259,39 @@ void giac_bridge_restore(const char *text, char *out, size_t size) {
 
 /* Giac's print_DOUBLE_ asks this first (giac_patches/gen.cc.patch): a
  * decimal as Digits and Number Format say (bigprint.c: Giac's own always
- * gave 9 digits), or while a value is saved, written exactly
- * (session_double()). */
+ * gave 9 digits), or while a value is saved, with 17 digits: read back the
+ * same double (412 random ones saved, read back and written again the same
+ * on the calculator). It was evalf(M/2^K) (Nov 30 2026): read back, each a
+ * tree of big integers, ~700 bytes, and a saved 500-item list ran the start
+ * out of memory, every start; and evalf(9007199254740991*2^971), the
+ * largest double, came back inf. Giac's decimals here have a 45-bit
+ * mantissa (gen.h without DOUBLEVAL: the low 8 bits are the type), so
+ * pi is 3.1415926535897825: Giac's, not the save's. */
 extern "C" void px_format_double(double d, int digits, int format, char *out);
 
 extern "C" bool px_print_double(char *s, double d) {
     if (!isfinite(d))
         return false;
-    if (exact_doubles)
-        session_double(d, s);
+    if (exact_doubles) /* 17 digits: read back the same double (the C library's strtod) */
+        px_format_double(d, 17, 1, s);
     else
         px_format_double(d, giac::decimal_digits(ctx), giac::scientific_format(ctx), s);
     return true;
 }
 
-void giac_bridge_value(const char *name, char *out, size_t size) {
-    std::string ask = std::string("eval(") + name + ",1)";
+char *giac_bridge_value(const char *name, size_t max) {
+    std::string ask = std::string("eval(") + name + ",1)", value;
     exact_doubles = true;
-    evaluate(ask.c_str(), out, size, false);
+    evaluate(ask.c_str(), nullptr, 0, false, &value);
     exact_doubles = false;
+    /* Giac prints an integer over 10000 digits as this: saved, the value
+     * came back as that name (big:=Integer_too_large_for_display, seen) */
+    if (value.empty() || value.size() > max || value.find("Integer_too_large_for_display") != std::string::npos)
+        return nullptr;
+    char *text = (char *) malloc(value.size() + 1);
+    if (text != nullptr)
+        memcpy(text, value.c_str(), value.size() + 1);
+    return text;
 }
 
 static const int integer_bases[] = {10, 16, 8, 2};

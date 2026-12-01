@@ -14,7 +14,7 @@
  * two, written in turn); no hardware here, tests/test_session.c runs it on
  * a computer. */
 
-#define SESSION_DEFS_MAX    32
+#define SESSION_DEFS_MAX    128 /* complete.c's names */
 #define SESSION_HISTORY_MAX 32
 
 typedef struct {
@@ -33,6 +33,7 @@ typedef struct {
     int history_count;     /* the oldest first */
     session_text_t in[SESSION_HISTORY_MAX], out[SESSION_HISTORY_MAX];
     session_text_t exact[SESSION_HISTORY_MAX]; /* out with every digit, for ANS (len 0: none) */
+    char not_kept[128];    /* names whose values were too big to save, space-separated: said at the start */
 } session_t;
 
 /* A definition to save, from a name and the value Giac prints for it
@@ -42,15 +43,14 @@ typedef struct {
  * to print whole). */
 bool session_definition(const char *name, const char *value, char *out, size_t size);
 
-/* A decimal (finite) written so Giac reads back the same double:
- * evalf(M/2^K) or evalf(M*2^K), M an integer of 53 bits at most (its 9
- * digits shown aren't enough). out: 40 bytes. */
-void session_double(double d, char *out);
+/* A name to say wasn't kept (its value too big), added to s->not_kept. */
+void session_not_kept(session_t *s, const char *name, size_t len);
 
 /* s packed into buf (at most size bytes): the bytes used, 0 if not even the
- * settings and definitions fit. The oldest history entries are left out
- * until the rest fits. */
-size_t session_pack(const session_t *s, uint8_t *buf, size_t size);
+ * settings fit. The oldest history entries are left out until the rest
+ * fits; when even the definitions alone don't, the largest of them, its
+ * name added to s->not_kept (and so to what's packed). */
+size_t session_pack(session_t *s, uint8_t *buf, size_t size);
 
 /* A slot read back: false if it isn't one (blank, cut short by a power
  * cut, damaged). Settings it doesn't have keep their value in defaults.

@@ -7,7 +7,9 @@
 
 #include "giac_bridge.h"
 
-#define VARS_MAX 32
+/* 32 until Nov 30 2026: the 33rd stored name's oldest was forgotten, and
+ * not saved, unsaid (session_store.c saves these names' values) */
+#define VARS_MAX 128
 #define VAR_LEN  32
 
 static struct {
@@ -15,6 +17,7 @@ static struct {
     bool call;
 } vars[VARS_MAX];
 static int var_count;
+static char dropped[96];
 
 static bool name_start(char c) {
     return isalpha((unsigned char) c) || c == '_';
@@ -93,7 +96,13 @@ void complete_note_line(const char *line) {
             vars[i].call = call;
             return;
         }
-    if (var_count == VARS_MAX) { /* the oldest goes */
+    if (var_count == VARS_MAX) { /* the oldest goes, and is said to (complete_dropped()) */
+        size_t n = strlen(dropped), len = strlen(vars[0].name);
+        if (n + len + 2 <= sizeof(dropped)) {
+            if (n > 0)
+                dropped[n++] = ' ';
+            memcpy(dropped + n, vars[0].name, len + 1);
+        }
         memmove(vars, vars + 1, sizeof(vars[0]) * (VARS_MAX - 1));
         var_count--;
     }
@@ -110,6 +119,11 @@ const char *complete_var(int i) {
     return vars[i].name;
 }
 
+const char *complete_dropped(void) {
+    return dropped;
+}
+
 void complete_forget(void) {
     var_count = 0;
+    dropped[0] = 0;
 }

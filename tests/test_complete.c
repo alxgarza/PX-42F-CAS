@@ -63,15 +63,19 @@ int main(void) {
         printf("FAIL max: the count, and only max written\n");
         failures++;
     }
-    for (int i = 0; i < 40; i++) { /* the oldest go */
+    for (int i = 0; i < 136; i++) { /* the oldest go, and are said to */
         char line[16];
         snprintf(line, sizeof(line), "v%d:=1", i);
         complete_note_line(line);
     }
     expect("v0", "");
-    expect("v39", "v39");
-    if (complete_var_count() != 32 || strcmp(complete_var(0), "v8") != 0 || strcmp(complete_var(31), "v39") != 0) {
+    expect("v135", "v135");
+    if (complete_var_count() != 128 || strcmp(complete_var(0), "v8") != 0 || strcmp(complete_var(127), "v135") != 0) {
         printf("FAIL the names, the oldest first\n");
+        failures++;
+    }
+    if (strcmp(complete_dropped(), "v0 v1 v2 v3 v4 v5 v6 v7") != 0) {
+        printf("FAIL the names forgotten: %s\n", complete_dropped());
         failures++;
     }
     complete_note_line("averyveryverylongnameofavariable_123456:=1"); /* too long to keep */

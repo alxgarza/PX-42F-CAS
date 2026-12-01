@@ -3,12 +3,12 @@
  * the payload, then the payload:
  * records "T len\n" + len bytes + "\n" -- S a setting ("name value"), D a
  * definition, I and O a stack entry's line and answer, X that answer with
- * every digit (ANS's, when it holds a decimal; an older build skips it).
+ * every digit (ANS's, when it holds a decimal; an older build skips it),
+ * K the names whose values were too big to save (an older build skips it).
  * Settings by name, so a later version with more of them still reads this
  * one's. */
 #include "session.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -108,6 +108,8 @@ static size_t payload(const session_t *s, int first, uint8_t *buf, size_t size) 
     setting(&o, "axis_mini", s->axis_mini ? "1" : "0");
     if (s->restarted)
         setting(&o, "restarted", "1");
+    if (s->not_kept[0] != 0)
+        record(&o, 'K', s->not_kept, strlen(s->not_kept));
     for (int i = 0; i < s->def_count; i++)
         record(&o, 'D', s->defs[i].text, (size_t) s->defs[i].len);
     for (int i = first; i < s->history_count; i++) {
@@ -119,21 +121,42 @@ static size_t payload(const session_t *s, int first, uint8_t *buf, size_t size) 
     return o.full ? 0 : o.n;
 }
 
-size_t session_pack(const session_t *s, uint8_t *buf, size_t size) {
+void session_not_kept(session_t *s, const char *name, size_t len) {
+    size_t n = strlen(s->not_kept);
+    if (len == 0 || n + len + 2 > sizeof(s->not_kept))
+        return;
+    if (n > 0)
+        s->not_kept[n++] = ' ';
+    memcpy(s->not_kept + n, name, len);
+    s->not_kept[n + len] = 0;
+}
+
+size_t session_pack(session_t *s, uint8_t *buf, size_t size) {
     if (size <= HEADER)
         return 0;
-    for (int first = 0; first <= s->history_count; first++) {
-        size_t n = payload(s, first, buf + HEADER, size - HEADER);
-        if (n == 0)
-            continue;
-        memcpy(buf, MAGIC, 4);
-        put32(buf + 4, VERSION);
-        put32(buf + 8, s->seq);
-        put32(buf + 12, (uint32_t) n);
-        put32(buf + 16, slot_crc(buf, n));
-        return HEADER + n;
+    while (true) {
+        for (int first = 0; first <= s->history_count; first++) {
+            size_t n = payload(s, first, buf + HEADER, size - HEADER);
+            if (n == 0)
+                continue;
+            memcpy(buf, MAGIC, 4);
+            put32(buf + 4, VERSION);
+            put32(buf + 8, s->seq);
+            put32(buf + 12, (uint32_t) n);
+            put32(buf + 16, slot_crc(buf, n));
+            return HEADER + n;
+        }
+        if (s->def_count == 0)
+            return 0;
+        /* Not even the definitions fit: the largest left out, named
+         * (a definition starts with its name: x:=, f(x):=). */
+        int big = 0;
+        for (int i = 1; i < s->def_count; i++)
+            if (s->defs[i].len > s->defs[big].len)
+                big = i;
+        session_not_kept(s, s->defs[big].text, strcspn(s->defs[big].text, ":("));
+        s->defs[big] = s->defs[--s->def_count];
     }
-    return 0;
 }
 
 bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaults, session_t *s) {
@@ -187,6 +210,10 @@ bool session_unpack(const uint8_t *slot, size_t size, const giac_modes_t *defaul
             s->out[s->history_count++] = (session_text_t) {text, (int) len};
         else if (tag == 'X' && s->history_count > 0) /* the answer before it, exactly */
             s->exact[s->history_count - 1] = (session_text_t) {text, (int) len};
+        else if (tag == 'K' && len < sizeof(s->not_kept)) {
+            memcpy(s->not_kept, text, len);
+            s->not_kept[len] = 0;
+        }
         p = text + len + 1;
     }
     return true;
@@ -212,41 +239,3 @@ bool session_definition(const char *name, const char *value, char *out, size_t s
     return snprintf(out, size, "%s:=%s", name, value) < (int) size;
 }
 
-/* Without printf: its doubles aren't to be trusted in this build, and an
- * integer is written by hand as easily. */
-static char *put_int(char *p, long long v) {
-    char digits[24];
-    int n = 0;
-    unsigned long long u = v < 0 ? 0ull - (unsigned long long) v : (unsigned long long) v;
-    if (v < 0)
-        *p++ = '-';
-    do
-        digits[n++] = (char) ('0' + u % 10);
-    while ((u /= 10) != 0);
-    while (n > 0)
-        *p++ = digits[--n];
-    return p;
-}
-
-void session_double(double d, char *out) {
-    int e;
-    long long m = (long long) ldexp(frexp(d, &e), 53); /* d = m * 2^(e - 53), exactly */
-    e -= 53;
-    if (m == 0) {
-        strcpy(out, "0.0");
-        return;
-    }
-    while ((m & 1) == 0) { /* shorter: 1.5 is 3/2^1 */
-        m /= 2;
-        e++;
-    }
-    char *p = out;
-    memcpy(p, "evalf(", 6);
-    p = put_int(p + 6, m);
-    *p++ = e < 0 ? '/' : '*';
-    *p++ = '2';
-    *p++ = '^';
-    p = put_int(p, e < 0 ? -e : e);
-    *p++ = ')';
-    *p = 0;
-}

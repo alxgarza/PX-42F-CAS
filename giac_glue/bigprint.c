@@ -157,8 +157,8 @@ static bool decimal_digits(double a, int digits, char *ds, int *e) {
 void px_format_double(double d, int digits, int format, char *out) {
     if (digits < 1)
         digits = 1;
-    if (digits > 15)
-        digits = 15;
+    if (digits > 17) /* 17: any double, read back the same (saved values) */
+        digits = 17;
     char *p = out;
     if (d == 0) {
         strcpy(out, "0.0");
@@ -169,7 +169,7 @@ void px_format_double(double d, int digits, int format, char *out) {
         d = -d;
     }
     int e;
-    char ds[16]; /* the digits, the first first */
+    char ds[18]; /* the digits, the first first */
     if (!decimal_digits(d, digits, ds, &e)) {
         strcpy(p, "?");
         return;

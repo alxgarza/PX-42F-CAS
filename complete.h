@@ -33,6 +33,10 @@ void complete_note_line(const char *line);
 int complete_var_count(void);
 const char *complete_var(int i);
 
+/* The names forgotten as more than 128 were stored (the oldest go),
+ * space-separated: their values aren't saved. */
+const char *complete_dropped(void);
+
 /* rm_all_vars(): the names remembered forgotten. */
 void complete_forget(void);
 

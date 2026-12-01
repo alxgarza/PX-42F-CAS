@@ -98,6 +98,26 @@ int main(void) {
     check(session_unpack(slot, room, &defaults, &r) && r.history_count < 3 && r.def_count == 2 &&
                   same(r.out[r.history_count - 1], ""),
           "the newest entries and every definition kept");
+    /* A definition too big for the slot: left out and named, the rest
+     * (other definitions, the stack) kept. */
+    static char big[6000];
+    memcpy(big, "L:=[", 4);
+    memset(big + 4, '7', sizeof(big) - 6);
+    big[sizeof(big) - 2] = ']';
+    session_t b = s;
+    b.defs[0] = text(big);
+    b.def_count = 3;
+    b.defs[2] = text("c:=2");
+    n = session_pack(&b, slot, sizeof(slot));
+    check(n > 0 && session_unpack(slot, sizeof(slot), &defaults, &r), "packed without the big one");
+    check(r.def_count == 2 && strcmp(r.not_kept, "L") == 0, "the big one named, not kept");
+    check(r.history_count == 3, "the stack kept");
+    b = s;
+    b.defs[1] = text(big + 1); /* ":=[...": no name, nothing to say */
+    session_not_kept(&b, "f", 1);
+    check(session_pack(&b, slot, sizeof(slot)) > 0 && session_unpack(slot, sizeof(slot), &defaults, &r) &&
+                  strcmp(r.not_kept, "f") == 0 && r.def_count == 1,
+          "names added after those already there");
     check(session_pack(&s, slot, 30) == 0, "too small even for the settings");
 
     /* What a definition is saved as, from the value Giac prints. */
@@ -114,32 +134,6 @@ int main(void) {
     check(!session_definition("n", "12345...", def, sizeof(def)), "a cut value: not saved");
     check(!session_definition("n", "", def, sizeof(def)), "nothing");
     check(!session_definition("b", "123456789", def, 8), "too long for out");
-
-    /* Decimals written exactly: read back (M, then times or over 2^K) the same. */
-    const double doubles[] = {3.141592653589793, 1.5, 2.0, -0.1, 1e-20, 6.02214076e23, 1e308, 5e-324, 0.0,
-                              1.0 / 3, -123456789.125};
-    for (size_t i = 0; i < sizeof(doubles) / sizeof(doubles[0]); i++) {
-        char t[40], *end;
-        session_double(doubles[i], t);
-        double back = 0;
-        if (strcmp(t, "0.0") == 0)
-            back = 0;
-        else if (strncmp(t, "evalf(", 6) == 0) {
-            long long m = strtoll(t + 6, &end, 10);
-            bool over = *end == '/';
-            int k = atoi(end + 3);
-            back = ldexp((double) m, over ? -k : k);
-            check(strncmp(end + 1, "2^", 2) == 0 && t[strlen(t) - 1] == ')', "evalf(M/2^K)'s shape");
-        }
-        if (back != doubles[i])
-            printf("  %.17g written %s\n", doubles[i], t);
-        check(back == doubles[i], "a decimal read back the same");
-    }
-    char t[40];
-    session_double(1.5, t);
-    check(strcmp(t, "evalf(3/2^1)") == 0, "1.5 short");
-    session_double(-0.1, t);
-    check(strcmp(t, "evalf(-3602879701896397/2^55)") == 0, "-0.1");
 
     printf(failures ? "%d failed\n" : "session: all passed\n", failures);
     return failures != 0;

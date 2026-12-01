@@ -34,8 +34,12 @@ void giac_bridge_restore(const char *text, char *out, size_t size);
 
 /* What a name holds, as giac_bridge_eval() writes it: eval(name,1) (not
  * evaluated again: b:=a+1 with a unset holds a+1), decimals with every
- * digit (answers show 9), so that name:=it reads back the same. */
-void giac_bridge_value(const char *name, char *out, size_t size);
+ * digit (answers show 9), so that name:=it reads back the same. Whole,
+ * malloc'd and the caller's; NULL when longer than max characters, holding
+ * an integer too long to print (over 10000 digits), stopped (EXIT) or no
+ * memory. Until Nov 30 2026 it was cut at the answer's 4096
+ * and a longer value wasn't saved, unsaid: a 1000-item list was lost. */
+char *giac_bridge_value(const char *name, size_t max);
 
 /* Giac's settings for the session (SHIFT then MODES), as the HP Prime's
  * CAS Settings name them. */

@@ -106,7 +106,8 @@ static void help(void) {
         "TAB completes the name being typed: at once if one fits, else as far as they agree,\n"
         "  and again lists them. Up and down: earlier lines. BSP, Ctrl-U: delete.\n"
         "pi and != can be typed as \xCF\x80 and \xE2\x89\xA0. ANS is the last answer.\n"
-        "!COST ON / !COST OFF: each answer's time and memory after it.\n");
+        "!COST ON / !COST OFF: each answer's time and memory after it.\n"
+        "!EXACT expr: the answer's decimals with every digit (17), as saved.\n");
 }
 
 /* TAB: the name ending at the cursor completed. */
