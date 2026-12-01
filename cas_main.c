@@ -536,6 +536,8 @@ static int port_text_width(const char *s, int font) {
     return (int) strlen(s) * port_font(font)->advance;
 }
 
+static void console_poll_busy(void);
+
 /* A key going down, as a place (the app API's: XEQ and TAN, the matrix's
  * row 7, are the top row's and the next one's last); SHIFT is the port's
  * own. PX_UI_QUIT when it's been idle long enough to leave. */
@@ -556,6 +558,7 @@ static int port_key(void) {
         }
         if (time_to_turn_off())
             return PX_UI_QUIT;
+        console_poll_busy();
         wait_a_moment();
     }
 }
@@ -886,6 +889,7 @@ static bool wait_key(uint8_t *row, uint8_t *col) {
     while (!next_key(row, col)) {
         if (time_to_turn_off())
             return false;
+        console_poll_busy();
         wait_a_moment();
     }
     cpuclock_set_fast(true);
@@ -1319,6 +1323,32 @@ static void screenshot(void) {
     console_screenshot((const uint8_t *) display_fb, DISPLAY_WIDTH, DISPLAY_HEIGHT, DISPLAY_STRIDE);
 }
 
+/* The console's own commands, answered wherever keys are read: true if
+ * in was one (!SCREENSHOT, !KEYS, !STATUS). */
+static bool console_command(const char *in) {
+    if (strcmp(in, "!SCREENSHOT") == 0) { /* as the PX's: the PX's tools/screenshot.py reads it */
+        screenshot();
+        printf("> ");
+        return true;
+    }
+    if (strncmp(in, "!KEYS ", 6) == 0) {
+        console_keys(in + 6);
+        return true;
+    }
+    if (strcmp(in, "!STATUS") == 0) { /* the CAS's own, as the PX's !STATUS */
+        uint32_t used, peak;
+        giac_bridge_heap(&used, &peak);
+        int mv = battery_read_mv();
+        printf("clock: %lu MHz\nbattery: %d mV, level %d\nusb: %s\nsleep timer: %lu min\nheap: %lu KB in use\n"
+               "Giac's stack: %lu of %lu bytes at most\n> ",
+               (unsigned long) (clock_get_hz(clk_sys) / 1000000), mv, battery_level(),
+               on_usb() ? "a computer has it" : "no", (unsigned long) sleep_minutes,
+               (unsigned long) (used / 1024), (unsigned long) stack_used(), (unsigned long) STACK_WORDS * 4);
+        return true;
+    }
+    return false;
+}
+
 static bool console_poll(void) {
     static bool connected;
     bool now = stdio_usb_connected();
@@ -1328,39 +1358,38 @@ static bool console_poll(void) {
     int c;
     while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
         const char *in = console_feed(c);
-        if (in != NULL && strcmp(in, "!SCREENSHOT") == 0) { /* as the PX's: the PX's tools/screenshot.py reads it */
-            screenshot();
-            printf("> ");
-            return false;
-        }
-        if (in != NULL && strncmp(in, "!KEYS ", 6) == 0) {
-            console_keys(in + 6);
-            return false;
-        }
-        if (in != NULL && strncmp(in, "!EXACT ", 7) == 0) { /* decimals with every digit, as saved: their accuracy */
+        if (in == NULL || console_command(in))
+            continue;
+        if (strncmp(in, "!EXACT ", 7) == 0) { /* decimals with every digit, as saved: their accuracy */
             giac_bridge_eval(in + 7, answer, sizeof(answer));
             char *exact = giac_bridge_take_exact();
             printf("%s\n> ", exact != NULL ? exact : answer);
             free(exact);
             return false;
         }
-        if (in != NULL && strcmp(in, "!STATUS") == 0) { /* the CAS's own, as the PX's !STATUS */
-            uint32_t used, peak;
-            giac_bridge_heap(&used, &peak);
-            int mv = battery_read_mv();
-            printf("clock: %lu MHz\nbattery: %d mV, level %d\nusb: %s\nsleep timer: %lu min\nheap: %lu KB in use\n"
-                   "Giac's stack: %lu of %lu bytes at most\n> ",
-                   (unsigned long) (clock_get_hz(clk_sys) / 1000000), mv, battery_level(),
-                   on_usb() ? "a computer has it" : "no", (unsigned long) sleep_minutes,
-                   (unsigned long) (used / 1024), (unsigned long) stack_used(), (unsigned long) STACK_WORDS * 4);
-            return false;
-        }
-        if (in != NULL) {
-            evaluate_from(in, false, true);
-            return true;
-        }
+        evaluate_from(in, false, true);
+        return true;
     }
     return false;
+}
+
+/* The console while a screen of the CAS's own has the keys (a list, the
+ * settings, a dialog, the stack browser, the graph): its commands
+ * answered (!KEYS reaches the screen), a line to evaluate told why not.
+ * Nothing read it there before (Nov 2026): a line typed waited unanswered
+ * until the screen closed, and the console looked dead. */
+static void console_poll_busy(void) {
+    int c;
+    while ((c = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
+        const char *in = console_feed(c);
+        if (in == NULL || console_command(in))
+            continue;
+        if (in[0] == 0)
+            printf("> ");
+        else
+            printf("Busy: a screen is open on the calculator (EXIT or F6 closes it).\n"
+                   "!KEYS, !SCREENSHOT and !STATUS work there.\n> ");
+    }
 }
 
 /* ===================== graphs ===================== */
@@ -1440,6 +1469,11 @@ static int api_key(int wait_ms) {
             return PX_KEY_NONE;
         if (time_to_turn_off())
             return PX_KEY_QUIT;
+        console_poll_busy();
+        if (now == 0 && injected_key(&ir, &ic)) { /* !KEYS sent while the graph waits */
+            injected_up = ir == 7 ? PX_KEY(ic, 5) : PX_KEY(ir, ic);
+            return injected_up;
+        }
         if (on_usb() || now != 0 || wait_ms >= 0) /* a key down: its release; a short wait: its end */
             sleep_ms(10);
         else {

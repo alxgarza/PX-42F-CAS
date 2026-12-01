@@ -256,8 +256,11 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   and the prompt.
 - Screenshots from the device (the PNG's base64: `console_screenshot()`, console.c, tested): the console's `!SCREENSHOT` (the PX's format: its `tools/screenshot.py` reads it) and
   `!KEYS k1 k2 ...` (key names, `NAME*n` n times, `SHOT` a screenshot where it falls: the keys are queued for whatever
-  reads keys next, so a screen the console isn't read in -- the graph, a list -- can be shot too; a console line is
-  400 characters, the queue 256 keys). `tools/cas_shots.py SCRIPT OUTDIR [--site]` runs a script of `EVAL expr` /
+  reads keys next, the graph and the lists too; a console line is 400 characters, the queue 256 keys). While a
+  screen of the CAS's own has the keys (`port_key()`, `wait_key()`, `api_key()`: lists, forms, dialogs, the stack
+  browser, the picker, the graph), `console_poll_busy()` answers `!KEYS`, `!SCREENSHOT`, `!STATUS` and says
+  "Busy: a screen is open..." to any other line (`cas_run.py` stops there): until Nov 30 2026 nothing read the
+  console there, and a line waited unanswered. `tools/cas_shots.py SCRIPT OUTDIR [--site]` runs a script of `EVAL expr` /
   `KEYS ... SHOT:name ...` steps and saves each PNG (`--site`: the website's 3x LCD style). The website's CAS pictures
   were taken so (paxerlabs.com/px42f, the `#cas` section, `img/screens/cas-*.png`, `cas.gif` on its card); a restart
   without leaving the CAS drops what the shots added to the stack.

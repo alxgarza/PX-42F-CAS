@@ -47,9 +47,12 @@ def start(fd):
 
 
 def ask(fd, expr, timeout):
-    """expr evaluated: "> expr", the answer, its cost line."""
+    """expr evaluated: "> expr", the answer, its cost line. Not ok when a
+    screen open on the calculator (a list, the settings) answers Busy."""
     os.write(fd, (expr + "\r").encode())
-    text, ok = read_until(fd, lambda t: "most" in t and t.endswith("]\n> "), timeout)
+    text, ok = read_until(fd, lambda t: ("most" in t and t.endswith("]\n> ")) or
+                          ("Busy:" in t and t.endswith("\n> ")), timeout)
+    ok = ok and "Busy:" not in text
     lines = text.split("\n")
     return "\n".join(["> " + expr] + lines[1:-1]), ok
 
@@ -66,7 +69,7 @@ def main():
     start(fd)
     for expr in args:
         text, ok = ask(fd, expr, timeout)
-        print(text if ok else text + f"\n!! no answer in {timeout:.0f} s")
+        print(text if ok or "Busy:" in text else text + f"\n!! no answer in {timeout:.0f} s")
         if not ok:
             break
     os.close(fd)
