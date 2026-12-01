@@ -156,11 +156,14 @@ void giac_bridge_init(void) {
     top_line = (size_t) __HeapLimit - TOP_ROOM;
     memory_before();
     /* Factorials: Giac's KhiCAS builds stop at 254! (global.cc, for the
-     * NumWorks's memory), above it +infinity: 255! was "oo". Computing one
-     * is quick here; printing its digits isn't, and doesn't look at EXIT
-     * (Nov 2026: 1460!, the most an answer shows whole, 1.9 s; 2000! 3.9 s;
-     * 3000! 9.8 s and 62 KB of heap; 10000! would be ~2 minutes). */
-    giac::FACTORIAL_SIZE_LIMIT = 3000;
+     * NumWorks's memory), above it +infinity: 255! was "oo". Up to 10000!
+     * (comb and perm to 20000 digits), on the calculator (Nov 30 2026):
+     * 3000! 0.5 s, 10000! 4 s and 15 KB, its 35660 digits printed by
+     * string() in 9 s; 20000! would be 15.5 s. EXIT stops both (Giac's
+     * loop, bigprint.c's printing). Over it, an error (gen.cc.patch: it was
+     * oo, an answer). It was 3000 while printing 3000! took 9.8 s, EXIT not
+     * stopping it. */
+    giac::FACTORIAL_SIZE_LIMIT = 10000;
     /* Lists (seq, makelist; a matrix's rows times columns): the same
      * block's 1000, where seq(k,k,1,1001) was "Invalid dimension". A list's
      * items are 8 bytes and it grows by doubling, so its block is up to 8 x

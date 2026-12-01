@@ -149,8 +149,9 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   (`!EXACT`, Nov 30 2026). `DOUBLEVAL` would make every `gen` 12 bytes. Giac's `==` and `-` on decimals round
   differences under `epsilon` to 0: no use for checking bits.
 - Not a patch: `giac_bridge_init()` raises `FACTORIAL_SIZE_LIMIT` from the KhiCAS builds' 254 (global.cc; 255! was
-  `oo`) to 3000 (chosen when printing its digits took 9.8 s and EXIT couldn't stop it: both since fixed, see
-  `gmp_replacements.h` above; the cap could go up).
+  `oo`) to 10000 (Nov 30 2026: 10000! 4 s, 15 KB; 20000! 15.5 s; it was 3000 while printing 3000! took 9.8 s). Over
+  it `factorial()` gives "Error: over 10000!", `comb`/`perm` "Error: over 20000 digits" (`gen.cc.patch`: `oo` and
+  `undef` were answers, on the stack).
   The same block's `LIST_SIZE_LIMIT` (1000: `seq` past it "Invalid dimension") is raised to 4096 (a list's
   block is up to 8 x it: 32 KB), on top of the memory handling below.
 - Known, not patched: `maxiter` in ifactor overflows an int for 150+ digit numbers (INT_MAX on ARM). Both
