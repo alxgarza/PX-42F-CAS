@@ -187,6 +187,12 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   top), X<>Y swaps X and Y, BSP on an empty line drops X (`drop()`, as the HP 48), SHIFT R↓ is π (printed there);
   with text, BSP edits the line; SHIFT BSP (CLEAR) empties it, and on an empty line opens `clear_menu` (tabs CLST CLV BACK; CLST the stack, CLV `rm_all_vars()`: after `x:=5`, solve can't solve for x; each a dialog first); + - × ÷ ^ ! first on an empty line type
   `ANS` and the operator, and `line_to_giac()` (line.c) puts the last answer there in parentheses when it's evaluated (a recalled line uses the answer before it then). The quit dialog says "Quit CAS?".
+  A line with no answer (Giac's error, a `_STRNG` of subtype -1: `giac_bridge_failed()`; a syntax error, which
+  Giac only says on the console and evaluates as `undef`: `first_error_line(ctx)` after parsing, "Error: syntax
+  error at )"; or stopped by EXIT)
+  doesn't go on the stack, as on the HP 48: the line stays, its message (from "Error: ") on it until a key
+  (`line_error()`). An error was an entry, and ANS its text (Nov 30 2026: `tan(1)+ans` gave
+  `tan(1)Gen [int] Error: Bad Argument Type`).
 - Decimals get their 0 back (`line_leading_zeros()` on each answer: Giac prints `.333333333`), as the user asked.
 - The line has a cursor (`cursor`, the user's design, Nov 2026): `type()` inserts there, `delete_before()` is BSP,
   `clear_line()` empties it; ▲ ▼ move it, wrapping end to end (the user wanted the wrap: the way to the ends); held

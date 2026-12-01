@@ -180,6 +180,9 @@ void giac_bridge_init(void) {
  * session comes back as it was whatever the settings. It was always level
  * 1 and eval, never evalf (Nov 30 2026): Exact off left 1/3 a fraction, and
  * Recursive Evaluation did nothing (a:=b+1, b:=5: a stayed b+1). */
+/* The last evaluation gave an error or was stopped (giac_bridge_failed()). */
+static bool failed;
+
 /* While true, Giac's decimals are printed exactly (px_print_double()). */
 static bool exact_doubles;
 
@@ -217,12 +220,22 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
     uint64_t t0 = time_us_64();
     std::string text;
     {
+        giac::first_error_line(0, ctx);
         giac::gen g(std::string(line), ctx);
-        if (as_typed && simplify_level != 0) /* Simplify: as Xcas's command line does it */
+        /* A syntax error: Giac's parser says so on the console and gives
+         * undef, which isn't an error (1+ went on the stack as undef) */
+        bool syntax = giac::first_error_line(ctx) != 0;
+        if (as_typed && simplify_level != 0 && !syntax) /* Simplify: as Xcas's command line does it */
             g = giac::add_autosimplify(g, ctx);
         int level = as_typed ? giac::eval_level(ctx) : 1;
-        giac::gen r = as_typed && giac::approx_mode(ctx) ? giac::evalf(g, level, ctx) : giac::eval(g, level, ctx);
-        text = r.print(ctx);
+        giac::gen r = syntax ? giac::gen(0)
+                      : as_typed && giac::approx_mode(ctx) ? giac::evalf(g, level, ctx)
+                                                          : giac::eval(g, level, ctx);
+        failed = syntax || (r.type == giac::_STRNG && r.subtype == -1); /* Giac's errors: is_undef() */
+        std::string token = syntax ? giac::error_token_name(ctx) : ""; /* the line's row: 30 characters */
+        text = syntax ? "Error: syntax error at " + (token == "end of input" ? std::string("end") : token)
+               : failed ? *r._STRNGptr
+                        : r.print(ctx);
         free(last_exact);
         last_exact = nullptr;
         /* For ANS, the answer whole: its decimals with every digit, or
@@ -243,11 +256,13 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
     } /* the expressions freed here, before the answer is copied */
     uint32_t ms = (uint32_t) ((time_us_64() - t0) / 1000);
     if (whole != nullptr) {
-        *whole = giac::kbd_interrupted ? std::string() : std::move(text);
+        *whole = giac::kbd_interrupted || failed ? std::string() : std::move(text);
         return ms;
     }
-    if (giac::kbd_interrupted)
+    if (giac::kbd_interrupted) {
         text = "Stopped (EXIT)";
+        failed = true;
+    }
     if (text.size() > size - 1) /* cut, and marked: 2000! cut is still a number, a wrong one */
         text = text.substr(0, size - 4) + "...";
     memcpy(out, text.data(), text.size());
@@ -257,6 +272,10 @@ static uint32_t evaluate(const char *line, char *out, size_t size, bool as_typed
 
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size) {
     return evaluate(line, out, size, true);
+}
+
+bool giac_bridge_failed(void) {
+    return failed;
 }
 
 char *giac_bridge_take_exact(void) {

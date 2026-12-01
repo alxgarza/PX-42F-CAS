@@ -804,9 +804,17 @@ static const char *alpha_text(int ch) {
     }
 }
 
+/* The last line's error (or "Stopped (EXIT)"), said on the line until a
+ * key (line_error()); empty: none. */
+static char error_text[COLS + 1];
+
 /* The line evaluated, and its answer added to the history; decimal (R/S):
- * as a decimal number, through evalf. */
-static void evaluate_from(const char *in, bool decimal, bool console) {
+ * as a decimal number, through evalf. False when it gave no answer (an
+ * error, stopped): nothing goes on the stack then, as on the HP 48 -- an
+ * error was an entry, and ANS its message: tan(1)+ans after one gave
+ * tan(1)Gen [int] Error: Bad Argument Type (Nov 30 2026) -- and the line
+ * stays to be put right, the message on it until a key. */
+static bool evaluate_from(const char *in, bool decimal, bool console) {
     draw("Working... EXIT stops");
     /* Room for in as Giac reads it (pi as "*pi*") with the last answer
      * (up to 16 KB) at each ANS: ANS, Ans, ans; counted generously */
@@ -831,28 +839,49 @@ static void evaluate_from(const char *in, bool decimal, bool console) {
         snprintf(answer, sizeof(answer), "Error: no memory for the line");
     else if (ok) {
         ms = giac_bridge_eval(text, answer, sizeof(answer));
-        line_leading_zeros(answer, sizeof(answer));
+        ok = !giac_bridge_failed();
+        if (ok)
+            line_leading_zeros(answer, sizeof(answer));
     } else
         snprintf(answer, sizeof(answer), "Error: ANS is too long to use");
     free(text);
-    complete_note_line(in); /* what it stores, saved as its value (session_save()) */
     /* The EXIT that stopped it is still down: let go first, or it would
      * count again, and on the empty line leave the CAS. */
     swallow_key();
-    history_add(in, answer, ok ? giac_bridge_take_exact() : NULL);
+    char *exact = giac_bridge_take_exact();
+    if (ok) {
+        complete_note_line(in); /* what it stores, saved as its value (session_save()) */
+        history_add(in, answer, exact);
+    } else {
+        free(exact);
+        const char *said = strstr(answer, "Error: "); /* Giac's: "Gen [int] Error: Bad Argument Type" */
+        snprintf(error_text, sizeof(error_text), "%s", said != NULL ? said : answer);
+    }
     uint32_t used, peak;
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
     if (ok)
         session_store_hold_value(in);
+    return ok;
+}
+
+/* The last line's error, once: what the line says until a key, or NULL. */
+static const char *line_error(void) {
+    static char shown[COLS + 1];
+    if (error_text[0] == 0)
+        return NULL;
+    strcpy(shown, error_text);
+    error_text[0] = 0;
+    return shown;
 }
 
 static bool plot_command(const char *in);
 
-static void evaluate(const char *in, bool decimal) {
+/* False when the line gave no answer (evaluate_from()): it stays. */
+static bool evaluate(const char *in, bool decimal) {
     if (!decimal && plot_command(in))
-        return;
-    evaluate_from(in, decimal, false);
+        return true;
+    return evaluate_from(in, decimal, false);
 }
 
 /* CHS: the line's sign changed, -(...) around it or taken off again (on
@@ -1156,8 +1185,9 @@ static bool on_key(uint8_t row, uint8_t col) {
     if (code == HPK_RUN && was_shift) /* PLOT (PRGM on the key): the line, or X */
         return plot_line();
     if (code == HPK_RUN && !was_shift) { /* R/S: as a decimal (in ALPHA too, where it was "?") */
-        if (line_len > 0 || history_count > 0) /* an empty line: the last answer */
-            evaluate(line_len > 0 ? line : "ANS", true);
+        if ((line_len > 0 || history_count > 0) && /* an empty line: the last answer */
+            !evaluate(line_len > 0 ? line : "ANS", true))
+            return true;
         clear_line();
         return true;
     }
@@ -1210,10 +1240,8 @@ static bool on_key(uint8_t row, uint8_t col) {
     if (code == HPK_ENTER) {
         if (was_shift)
             next_mode();
-        else if (line_len > 0) {
-            evaluate(line, false);
+        else if (line_len > 0 && evaluate(line, false))
             clear_line();
-        }
         return true;
     }
     /* The stack, as the HP-42S's with X at the bottom (each entry a line
@@ -1573,7 +1601,8 @@ static bool plot(const char *const *answers, int n) {
  * or on an empty line X. */
 static bool plot_line(void) {
     if (line_len > 0) {
-        evaluate(line, false);
+        if (!evaluate(line, false))
+            return true; /* an error: on the line, the line kept */
         clear_line();
     }
     if (history_count == 0 || line_answer_cut(history[history_count - 1].out))
@@ -1791,8 +1820,8 @@ static void cas_loop(void) {
             changed = true;
         }
         if (changed) {
-            notice = NULL;
-            draw(NULL);
+            notice = line_error(); /* the line's error, until the next key */
+            draw(notice);
         }
         if (time_to_turn_off())
             leave();

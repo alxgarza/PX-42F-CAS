@@ -17,6 +17,11 @@ void giac_bridge_init(void);
  * ends in "...". Its time in ms. */
 uint32_t giac_bridge_eval(const char *line, char *out, size_t size);
 
+/* The last giac_bridge_eval() gave no answer: an error (Giac's, as a
+ * string with subtype -1: out is its message, without quotes), or stopped
+ * (EXIT: "Stopped (EXIT)"). */
+bool giac_bridge_failed(void);
+
 /* The program's own (cas_main.c): memory ran out even after the reserve
  * kept for it was given up (giac_bridge.cpp). Saves what it can without
  * Giac and restarts; doesn't return. */
