@@ -152,20 +152,21 @@ void session_store_hold(const char *text) {
 }
 
 void session_store_hold_value(const char *line) {
-    char name[64];
-    bool call;
-    if (!complete_definition(line, name, sizeof(name), &call))
-        return;
-    /* Too big to hold (or unset): the old value isn't held either, or a
-     * save after memory ran out would bring it back (x:=5, x:=a long list). */
-    let_go(name);
-    char *value = giac_bridge_value(name, HOLD_MAX), *text = NULL;
-    if (value == NULL || !definition(name, value, &text)) /* too big, or no memory: a value, not held */
-        unheld_add(name);
-    else if (text != NULL)
-        session_store_hold(text);
-    free(text);
-    free(value);
+    complete_stored_t found[16];
+    int n = complete_stored(line, found, 16);
+    for (int i = 0; i < n; i++) {
+        const char *name = found[i].name;
+        /* Too big to hold (or unset): the old value isn't held either, or a
+         * save after memory ran out would bring it back (x:=5, x:=a long list). */
+        let_go(name);
+        char *value = giac_bridge_value(name, HOLD_MAX), *text = NULL;
+        if (value == NULL || !definition(name, value, &text)) /* too big, or no memory: a value, not held */
+            unheld_add(name);
+        else if (text != NULL)
+            session_store_hold(text);
+        free(text);
+        free(value);
+    }
 }
 
 void session_store_forget(void) {

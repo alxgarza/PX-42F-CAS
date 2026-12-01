@@ -181,11 +181,13 @@ static void history_add(const char *in, const char *out, char *exact) {
         free(exact);
         return;
     }
-    entry_t *last = history_count > 0 ? &history[history_count - 1] : NULL;
-    if (last != NULL && last->exact != NULL && strlen(last->exact) >= ANSWER_MAX) {
-        free(last->exact);
-        last->exact = NULL;
-    }
+    /* Every one, not only the newest before: R↓ and X<>Y move the newest
+     * up, and each rolled-away list kept its 16 KB until the heap ran out. */
+    for (int i = 0; i < history_count; i++)
+        if (history[i].exact != NULL && strlen(history[i].exact) >= ANSWER_MAX) {
+            free(history[i].exact);
+            history[i].exact = NULL;
+        }
     if (history_count == HISTORY_MAX) { /* the oldest goes */
         entry_free(&history[0]);
         memmove(history, history + 1, sizeof(history[0]) * (HISTORY_MAX - 1));

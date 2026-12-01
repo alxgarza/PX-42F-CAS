@@ -25,8 +25,8 @@ const session_t *session_store_load(const giac_modes_t *defaults);
 
 /* What each stored name holds, kept up to date after each line that
  * stores one: a definition's text (name:=value), held; the line stored
- * something (x:=5, f(x):=x^2), what that name holds now, asked of Giac and
- * held (not if over 4 KB printed: not saved when memory runs out); all
+ * something (x:=5, f(x):=x^2, 5=>y: complete_stored()), what those names
+ * hold now, asked of Giac and held (not if over 4 KB printed: not saved when memory runs out); all
  * forgotten (CLV). */
 void session_store_hold(const char *text);
 void session_store_hold_value(const char *line);

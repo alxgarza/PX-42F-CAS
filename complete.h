@@ -25,8 +25,20 @@ int complete_find(const char *prefix, completion_t *out, int max);
  * bytes, a longer one isn't), and whether it's a function. */
 bool complete_definition(const char *line, char *name, int size, bool *call);
 
-/* A line evaluated: the name before its := remembered (f(x):=x^2 is the
- * function f). */
+/* A name a line stores, and whether it's a function. */
+#define COMPLETE_NAME_LEN 32
+typedef struct {
+    char name[COMPLETE_NAME_LEN];
+    bool call;
+} complete_stored_t;
+
+/* The names line stores, up to max, into out: how many. Each name := (x:=,
+ * f(x):=, a:=1;b:=2: both), each in [a,b]:=, L for L[2]:=, the name after
+ * =>; not inside quotes. Names too long are left out. */
+int complete_stored(const char *line, complete_stored_t *out, int max);
+
+/* A line evaluated: what it stores remembered (complete_stored(); f(x):=x^2
+ * is the function f). */
 void complete_note_line(const char *line);
 
 /* The names remembered (the oldest first): how many, and the i-th. */

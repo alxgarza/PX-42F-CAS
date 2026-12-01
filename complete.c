@@ -10,7 +10,7 @@
 /* 32 until Nov 30 2026: the 33rd stored name's oldest was forgotten, and
  * not saved, unsaid (session_store.c saves these names' values) */
 #define VARS_MAX 128
-#define VAR_LEN  32
+#define VAR_LEN  COMPLETE_NAME_LEN
 
 static struct {
     char name[VAR_LEN];
@@ -86,11 +86,96 @@ bool complete_definition(const char *line, char *name, int size, bool *call) {
     return strncmp(rest, ":=", 2) == 0;
 }
 
-void complete_note_line(const char *line) {
-    char name[VAR_LEN];
-    bool call;
-    if (!complete_definition(line, name, VAR_LEN, &call))
-        return;
+/* out[n] from name..name+len, if it's a name that fits: n, or n + 1. */
+static int add_stored(const char *name, int len, bool call, complete_stored_t *out, int n, int max) {
+    if (n >= max || len <= 0 || len >= COMPLETE_NAME_LEN || !name_start(name[0]))
+        return n;
+    for (int k = 0; k < len; k++)
+        if (!name_char(name[k]))
+            return n;
+    memcpy(out[n].name, name, (size_t) len);
+    out[n].name[len] = 0;
+    out[n].call = call;
+    return n + 1;
+}
+
+/* Where the bracket closing at line[end] opens (open, close: "()" or "[]"),
+ * or -1. */
+static int opening(const char *line, int end, char open, char close) {
+    int depth = 0;
+    for (int k = end; k >= 0; k--) {
+        depth += line[k] == close ? 1 : line[k] == open ? -1 : 0;
+        if (depth == 0)
+            return k;
+    }
+    return -1;
+}
+
+/* The name ending just before line[end] (spaces skipped): its start, or end. */
+static int name_before(const char *line, int end) {
+    int s = end;
+    while (s > 0 && name_char(line[s - 1]))
+        s--;
+    return s;
+}
+
+int complete_stored(const char *line, complete_stored_t *out, int max) {
+    int n = 0;
+    bool quoted = false;
+    for (int i = 0; line[i] != 0; i++) {
+        if (line[i] == '"')
+            quoted = !quoted;
+        if (quoted)
+            continue;
+        if (line[i] == '=' && line[i + 1] == '>') { /* 5=>x */
+            int a = i + 2;
+            while (line[a] == ' ')
+                a++;
+            int b = a;
+            while (name_char(line[b]))
+                b++;
+            n = add_stored(line + a, b - a, false, out, n, max);
+            continue;
+        }
+        if (line[i] != ':' || line[i + 1] != '=')
+            continue;
+        int j = i;
+        while (j > 0 && line[j - 1] == ' ')
+            j--;
+        if (j > 0 && line[j - 1] == ')') { /* f(x,y):= */
+            int k = opening(line, j - 1, '(', ')');
+            if (k > 0) {
+                int s = name_before(line, k);
+                n = add_stored(line + s, k - s, true, out, n, max);
+            }
+        } else if (j > 0 && line[j - 1] == ']') {
+            int k = opening(line, j - 1, '[', ']');
+            if (k > 0 && name_char(line[k - 1])) { /* L[2]:= changes L */
+                int s = name_before(line, k);
+                n = add_stored(line + s, k - s, false, out, n, max);
+            } else if (k >= 0) /* [a,b]:= */
+                for (int a = k + 1; a < j - 1;) {
+                    while (a < j - 1 && (line[a] == ' ' || line[a] == ','))
+                        a++;
+                    int b = a;
+                    while (b < j - 1 && line[b] != ',')
+                        b++;
+                    int e = b;
+                    while (e > a && line[e - 1] == ' ')
+                        e--;
+                    n = add_stored(line + a, e - a, false, out, n, max);
+                    a = b;
+                }
+        } else {
+            int s = name_before(line, j);
+            n = add_stored(line + s, j - s, false, out, n, max);
+        }
+    }
+    return n;
+}
+
+/* name remembered (again: its call updated). */
+static void note(const char *name, bool call) {
     for (int i = 0; i < var_count; i++)
         if (strcmp(vars[i].name, name) == 0) {
             vars[i].call = call;
@@ -109,6 +194,15 @@ void complete_note_line(const char *line) {
     strcpy(vars[var_count].name, name);
     vars[var_count].call = call;
     var_count++;
+}
+
+/* Only a line starting name:= counted until Nov 30 2026: a:=1;b:=2, 5=>x,
+ * [p,q]:=[1,2] stored names that weren't saved, unsaid. */
+void complete_note_line(const char *line) {
+    complete_stored_t found[16];
+    int n = complete_stored(line, found, 16);
+    for (int i = 0; i < n; i++)
+        note(found[i].name, found[i].call);
 }
 
 int complete_var_count(void) {

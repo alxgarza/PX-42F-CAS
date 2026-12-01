@@ -106,8 +106,8 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
 - Long answers: `giac_bridge_eval()` cuts one that doesn't fit (`ANSWER_MAX`, 4096) and ends it in "..."
   (`2000!` cut is still a number, a wrong one); the whole one is the entry's `exact` then, up to 16 KB
   (`EXACT_MAX`, giac_bridge.cpp: read back, Giac needs ~10 times the text; 32 KB ran out), so ANS works on a 2000-item list (until Nov 30 2026 `exact` stopped at 4096 and a
-  cut ANS was refused). Only the newest entry keeps an `exact` over `ANSWER_MAX` (`history_add()`: 32 of them
-  wouldn't fit the heap); `evaluate_from()` mallocs the line Giac gets to fit it. Past 16 KB, or an older entry's,
+  cut ANS was refused). Only the newest entry keeps an `exact` over `ANSWER_MAX` (`history_add()` frees every
+  other one: 32 wouldn't fit the heap, and R↓/X<>Y move the newest up, which kept each rolled-away one); `evaluate_from()` mallocs the line Giac gets to fit it. Past 16 KB, or an older entry's,
   `line_to_giac()` refuses the cut ANS ("Error: ANS is too long to use"); plotting skips cut answers. A save as
   memory runs out leaves out `exact` texts over `ANSWER_MAX` (it may have only the framebuffer's 4 KB: one pushed
   the whole stack out).
@@ -211,7 +211,9 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   answer (what LASTx did), BSP drops it, SHIFT ▼ `ui_view_leave()` of its answer; the line shows "Stack n of N", the
   tab row a hint. It replaced recalling earlier lines with ▲ / SHIFT ▲: the stack is those lines, with answers.
 - Completion (`complete.c`, `tests/test_complete.c`): SHIFT then ▼ completes the name before the cursor
-  (`complete_name_start()`, the console's TAB too), case not counted, from the `:=` names seen this session (`complete_note_line()`; Giac's `VARS()`
+  (`complete_name_start()`, the console's TAB too), case not counted, from the names stored this session (`complete_note_line()`, `complete_stored()`: every `x:=`,
+  `f(x):=`, `[a,b]:=`, `L[2]:=`, `=> x` in a line, not in quotes; until Nov 30 2026 only a line starting `name:=`, and
+  `a:=1;b:=2` or `5=>x` stored names that weren't saved; these names are what the session saves; Giac's `VARS()`
   lists nothing in this build) then Giac's own sorted command table (`giac_bridge_name()`, `builtin_lexer_functions`,
   in flash; operators, capitalized inert forms, aliases (a name kept only when it's its function's own) and Giac's French
   names skipped -- those are functions of their own, nothing marks them, so `french[]` in the bridge lists 81 by hand

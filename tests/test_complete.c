@@ -81,6 +81,44 @@ int main(void) {
     complete_note_line("averyveryverylongnameofavariable_123456:=1"); /* too long to keep */
     expect("avery", "");
 
+    /* What a line stores: every name, the ways Giac stores one. */
+    static const struct {
+        const char *line, *want; /* names, a function's with "()" */
+    } stores[] = {
+            {"x:=5", "x"},
+            {"f(x):=x^2", "f()"},
+            {"g(x, y) := x*y", "g()"},
+            {"a:=1;b:=2", "a b"},
+            {"a:=b:=3", "a b"},
+            {"5=>x", "x"},
+            {"[1,2] => v", "v"},
+            {"[p,q]:=[1,2]", "p q"},
+            {"[ p , q ]:=[1,2]", "p q"},
+            {"L[2]:=5", "L"},
+            {"m[1,2]:=0", "m"},
+            {"\"a:=1\"", ""},
+            {"s:=\"x:=1\"", "s"},
+            {"h(x):={local y; y:=x; return y}", "h() y"},
+            {"x==5", ""},
+            {"x>=5", ""},
+            {"(1):=2", ""},
+            {"averyveryverylongnameofavariable_123456:=1", ""},
+    };
+    for (size_t i = 0; i < sizeof(stores) / sizeof(stores[0]); i++) {
+        complete_stored_t found[16];
+        int n = complete_stored(stores[i].line, found, 16);
+        char got[128] = "";
+        for (int k = 0; k < n; k++) {
+            strcat(got, k > 0 ? " " : "");
+            strcat(got, found[k].name);
+            strcat(got, found[k].call ? "()" : "");
+        }
+        if (strcmp(got, stores[i].want) != 0) {
+            printf("FAIL stored by %s: got \"%s\", want \"%s\"\n", stores[i].line, got, stores[i].want);
+            failures++;
+        }
+    }
+
     /* where the name before the cursor starts */
     static const struct {
         const char *line;
