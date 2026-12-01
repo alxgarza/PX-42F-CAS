@@ -3,7 +3,6 @@
  * no wear levelling), or as memory runs out; read at the start. */
 #include "session_store.h"
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -14,6 +13,7 @@
 #include "display_fb.h"
 #include "flash_layout.h"
 #include "giac_bridge.h"
+#include "held.h"
 
 #define SLOT_SIZE (FLASH_CAS_SESSION_SIZE / 2)
 static uint32_t session_seq;
@@ -36,20 +36,6 @@ static void flash_job(void *param) {
 
 /* ===================== the definitions ===================== */
 
-/* name:=value for a value Giac printed (session_definition()), malloc'd
- * into *text: false if there's no memory for it; *text NULL if there's
- * nothing to save (the name unset). */
-static bool definition(const char *name, const char *value, char **text) {
-    size_t size = strlen(name) + strlen(value) + 4;
-    if ((*text = malloc(size)) == NULL)
-        return false;
-    if (!session_definition(name, value, *text, size)) {
-        free(*text);
-        *text = NULL;
-    }
-    return true;
-}
-
 /* The variables and functions stored this session (complete.h remembers
  * their names) as what they hold now, name:=value (session_definition()):
  * replaying the lines that stored them could give another value (a:=1,
@@ -69,110 +55,13 @@ static int saved_definitions(char **defs, session_t *s) {
         }
         /* no memory for it (a 62 KB list, its print and two copies, was
          * left out unsaid): named too */
-        if (!definition(name, value, &defs[n]))
+        if (!held_definition(name, value, &defs[n]))
             session_not_kept(s, name, strlen(name));
         else if (defs[n] != NULL)
             n++;
         free(value);
     }
     return n;
-}
-
-/* What each stored name holds, as saved_definitions() writes it, kept up
- * to date after each line that stores one: what a save has when Giac can't
- * be asked (memory has run out). Values up to HOLD_MAX: they sit on the
- * heap all the time, for a save that's rare. */
-#define HOLD_MAX 4096
-static char *def_texts[SESSION_DEFS_MAX];
-static int def_text_count;
-
-/* The names with a value but none held (over HOLD_MAX, or no memory for
- * it): a save as memory runs out names them (s->not_kept), as the one at
- * a leave does. They went unsaid (Nov 30 2026: a 2000-item list stored,
- * then memory ran out: gone after the restart, nothing said). 16 at most,
- * the oldest forgotten. */
-#define UNHELD_MAX 16
-static char unheld[UNHELD_MAX][32];
-static int unheld_count;
-
-static void unheld_remove(const char *name) {
-    for (int i = 0; i < unheld_count; i++)
-        if (strcmp(unheld[i], name) == 0) {
-            memmove(unheld + i, unheld + i + 1, sizeof(unheld[0]) * (size_t) (unheld_count - i - 1));
-            unheld_count--;
-            return;
-        }
-}
-
-static void unheld_add(const char *name) {
-    unheld_remove(name);
-    if (unheld_count == UNHELD_MAX) {
-        memmove(unheld, unheld + 1, sizeof(unheld[0]) * (UNHELD_MAX - 1));
-        unheld_count--;
-    }
-    snprintf(unheld[unheld_count++], sizeof(unheld[0]), "%s", name);
-}
-
-/* The text held for name let go, if any. */
-static void let_go(const char *name) {
-    char other[64];
-    bool call;
-    unheld_remove(name);
-    for (int i = 0; i < def_text_count; i++)
-        if (complete_definition(def_texts[i], other, sizeof(other), &call) && strcmp(other, name) == 0) {
-            free(def_texts[i]);
-            memmove(def_texts + i, def_texts + i + 1, sizeof(def_texts[0]) * (size_t) (def_text_count - i - 1));
-            def_text_count--;
-            return;
-        }
-}
-
-void session_store_hold(const char *text) {
-    char name[64];
-    bool call;
-    if (!complete_definition(text, name, sizeof(name), &call))
-        return;
-    let_go(name);
-    if (strlen(text) > HOLD_MAX + sizeof(name)) { /* one read back at the start */
-        unheld_add(name);
-        return;
-    }
-    if (def_text_count == SESSION_DEFS_MAX) { /* the oldest goes */
-        free(def_texts[0]);
-        memmove(def_texts, def_texts + 1, sizeof(def_texts[0]) * (SESSION_DEFS_MAX - 1));
-        def_text_count--;
-    }
-    size_t n = strlen(text) + 1;
-    char *kept = malloc(n);
-    if (kept != NULL) {
-        memcpy(kept, text, n);
-        def_texts[def_text_count++] = kept;
-    } else
-        unheld_add(name);
-}
-
-void session_store_hold_value(const char *line) {
-    complete_stored_t found[16];
-    int n = complete_stored(line, found, 16);
-    for (int i = 0; i < n; i++) {
-        const char *name = found[i].name;
-        /* Too big to hold (or unset): the old value isn't held either, or a
-         * save after memory ran out would bring it back (x:=5, x:=a long list). */
-        let_go(name);
-        char *value = giac_bridge_value(name, HOLD_MAX), *text = NULL;
-        if (value == NULL || !definition(name, value, &text)) /* too big, or no memory: a value, not held */
-            unheld_add(name);
-        else if (text != NULL)
-            session_store_hold(text);
-        free(text);
-        free(value);
-    }
-}
-
-void session_store_forget(void) {
-    while (def_text_count > 0)
-        free(def_texts[--def_text_count]);
-    unheld_count = 0;
 }
 
 /* ===================== saving, reading ===================== */
@@ -184,13 +73,13 @@ void session_store_save(session_t *s, bool ask_giac) {
     int def_count = ask_giac ? saved_definitions(defs, s) : 0;
     for (int i = 0; i < def_count; i++)
         s->defs[s->def_count++] = (session_text_t) {defs[i], (int) strlen(defs[i])};
-    for (int i = 0; !ask_giac && i < def_text_count; i++)
-        s->defs[s->def_count++] = (session_text_t) {def_texts[i], (int) strlen(def_texts[i])};
+    for (int i = 0; !ask_giac && i < held_count(); i++) /* Giac can't be asked: what's held */
+        s->defs[s->def_count++] = (session_text_t) {held_text(i), (int) strlen(held_text(i))};
     if (!ask_giac) { /* what wasn't held: named, as saved_definitions() names what it can't save */
         const char *dropped = complete_dropped();
         session_not_kept(s, dropped, strlen(dropped));
-        for (int i = 0; i < unheld_count; i++)
-            session_not_kept(s, unheld[i], strlen(unheld[i]));
+        for (int i = 0; i < held_unheld_count(); i++)
+            session_not_kept(s, held_unheld(i), strlen(held_unheld(i)));
     }
     /* A slot's worth of RAM, or less if Giac's heap can't spare it: fewer
      * stack entries then. With none to spare (memory has run out), the

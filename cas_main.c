@@ -59,6 +59,7 @@
 #include "keymap.h"
 #include "line.h"
 #include "session.h"
+#include "held.h"
 #include "session_store.h"
 #include "tusb.h"
 #include "mathview.h"
@@ -863,7 +864,7 @@ static bool evaluate_from(const char *in, bool decimal, bool console) {
     giac_bridge_heap(&used, &peak);
     console_answer(in, answer, console, ms, used, peak);
     if (ok)
-        session_store_hold_value(in);
+        held_line(in, giac_bridge_value);
     return ok;
 }
 
@@ -924,7 +925,7 @@ static void clear_what(bool stack) {
         char out[64];
         giac_bridge_eval("rm_all_vars()", out, sizeof(out));
         complete_forget();
-        session_store_forget();
+        held_forget();
     }
 }
 
@@ -1734,7 +1735,7 @@ static void session_load(int skip, char *skipped, size_t skipped_size) {
         giac_bridge_restore(text, answer, sizeof(answer));
         watchdog_hw->scratch[2] = 0;
         complete_note_line(text);
-        session_store_hold(text);
+        held_put(text);
         free(text);
     }
     for (int i = 0; i < s->history_count; i++) {

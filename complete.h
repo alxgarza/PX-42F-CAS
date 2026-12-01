@@ -37,6 +37,9 @@ typedef struct {
  * =>; not inside quotes. Names too long are left out. */
 int complete_stored(const char *line, complete_stored_t *out, int max);
 
+/* The names line purges (each in purge(a, b)), up to max: how many. */
+int complete_purged(const char *line, complete_stored_t *out, int max);
+
 /* A line evaluated: what it stores remembered (complete_stored(); f(x):=x^2
  * is the function f). */
 void complete_note_line(const char *line);

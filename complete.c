@@ -174,6 +174,30 @@ int complete_stored(const char *line, complete_stored_t *out, int max) {
     return n;
 }
 
+int complete_purged(const char *line, complete_stored_t *out, int max) {
+    int n = 0;
+    bool quoted = false;
+    for (int i = 0; line[i] != 0; i++) {
+        if (line[i] == '"')
+            quoted = !quoted;
+        if (quoted || strncmp(line + i, "purge(", 6) != 0 || (i > 0 && name_char(line[i - 1])))
+            continue;
+        for (int a = i + 6; line[a] != 0 && line[a] != ')';) {
+            while (line[a] == ' ' || line[a] == ',')
+                a++;
+            int b = a;
+            while (line[b] != 0 && line[b] != ',' && line[b] != ')')
+                b++;
+            int e = b;
+            while (e > a && line[e - 1] == ' ')
+                e--;
+            n = add_stored(line + a, e - a, false, out, n, max);
+            a = b;
+        }
+    }
+    return n;
+}
+
 /* name remembered (again: its call updated). */
 static void note(const char *name, bool call) {
     for (int i = 0; i < var_count; i++)

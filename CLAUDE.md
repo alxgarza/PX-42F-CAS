@@ -82,11 +82,13 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
     top 8 KB while over half the heap is in use. Giac often finishes anyway (`expand((x+y+z+t)^11)`: "Stopped in
     in_eval", then 364, correct: Giac's answer is never replaced). A failed malloc gives up a 12 KB reserve, stops
     Giac and retries; still failing, `giac_bridge_out_of_memory()` (cas_main.c) saves the session without asking
-    Giac (definitions from `session_store_hold_value()`, kept current after each `:=` line; packed into the framebuffer when no
+    Giac (definitions from `held.c`, `held_line()`, kept current after each line; packed into the framebuffer when no
     heap is left) marked `restarted`, and restarts into the CAS (CAS_HANDOFF_TO_CAS); the line then says
     "Restarted: memory ran out" until a key. Seen: `^12` (Giac's loops look at the stop late: 40 KB more after it),
-    the 8th stored 4096-item list. Held definitions are values up to 4 KB printed (`HOLD_MAX`, session_store.c:
-    they sit on the heap), so a bigger one isn't in a save made as memory runs out: its name is (`unheld[]`,
+    the 8th stored 4096-item list. Held definitions are values up to 4 KB printed (`HOLD_MAX`, held.c, which
+    `tests/test_held.c` runs with a stand-in for Giac's variables; a `purge(...)` or `rm_all_vars()` lets go of
+    what it removed: a purged x came back after such a save until Nov 30 2026: they sit on the heap), so a
+    bigger one isn't in a save made as memory runs out: its name is (`unheld[]`,
     16 at most), and the start says "Memory ran out; not kept: M" (it said only "Restarted: memory ran out", and
     the value was gone).
   - Saved values (Nov 30 2026): `giac_bridge_value()` returns the whole print, malloc'd (it was cut at
@@ -260,7 +262,7 @@ assembled), not the CAS; calculators may ship with it installed, so the GPL3's s
   `order_size`, `pi`, `sqrt`, `abs`, `exp`) and laid out as boxes: fractions, powers, roots, matrices; anything it
   can't parse or that doesn't fit falls back to text. `tests/run.sh [DIR]` (Mac, ASan/UBSan, the firmware's
   `tools/menu_shots/stub/` for SDK headers) checks exact sizes and fallbacks and draws a PNG gallery into DIR.
-  It also runs `test_complete` and `test_console`: run it after touching mathview, complete.c or console.c. Giac's real output forms: `list[...]`, `matrix[...]`, `x^6*order_size(x)`,
+  It also runs `test_complete`, `test_console`, `test_held` and the rest: run it after touching any of them. Giac's real output forms: `list[...]`, `matrix[...]`, `x^6*order_size(x)`,
   `3,1` (a bare sequence: text).
 
 ## Testing on the device

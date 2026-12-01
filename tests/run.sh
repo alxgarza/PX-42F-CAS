@@ -23,6 +23,9 @@ cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=
     -I . -I giac_glue tests/test_session.c session.c -o build/tests/test_session -lm
 build/tests/test_session
 cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
+    -I . -I giac_glue tests/test_held.c held.c complete.c session.c -o build/tests/test_held -lm
+build/tests/test_held
+cc -std=c11 -Wall -Wextra -g -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I . tests/test_line.c line.c -o build/tests/test_line
 build/tests/test_line
 # The graphs: PX-Graph's own tests of its evaluator and analysis, and
